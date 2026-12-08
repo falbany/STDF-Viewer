@@ -11,12 +11,12 @@ from deps.exporter.dedup import (
     compute_remeasure_drops,
     compute_remeasure_stats,
     file_dates_from_rows,
+    resolve_superseded_dut_info,
 )
 
 
-def make_info(part_id="", dut_flag="Passed - 0x00", wafer_id=None):
-    """11-slot dutInfo tuple; only Part ID (1), Wafer ID (8) and DUT
-    Flag (10) matter."""
+def make_info(part_id="", dut_flag="Passed - 0x00", wafer_id=None, xy=(3, -5)):
+    """11-slot dutInfo tuple; Part ID (1), Wafer ID (8), XY (9), DUT Flag (10)."""
     return (
         1,  # 0: File ID
         part_id,  # 1: Part ID
@@ -27,7 +27,7 @@ def make_info(part_id="", dut_flag="Passed - 0x00", wafer_id=None):
         "Bin 1",  # 6: HW Bin
         "Bin 2",  # 7: SW Bin
         wafer_id,  # 8: Wafer ID
-        (3, -5),  # 9: (X, Y)
+        xy,  # 9: (X, Y)
         dut_flag,  # 10: DUT Flag
     )
 
@@ -310,6 +310,52 @@ class TestComputeRemeasureStats:
         drops, groups = compute_remeasure_stats(info, [1, 2])
         assert groups == 2
         assert drops == {(1, 0), (1, 5)}
+
+
+class TestWaferXYAndKeepAllHelpers:
+    def test_match_wafer_xy_handles_reset_part_ids_and_blank_ids(self):
+        # W01 pass 1: (0,0) PART_ID="1" Pass, (5,12) PART_ID="42" Fail, (2,3) blank ID Fail
+        # W01 pass 2: (5,12) PART_ID="1" Pass, (2,3) blank ID Pass
+        # W02 pass 1: (5,12) PART_ID="1" Fail (different wafer -> kept!)
+        info = {
+            0: {
+                1: make_info("1", "Pass - 0x00", "W01", "(0, 0)"),
+                2: make_info("42", "Failed - 0x08", "W01", "(5, 12)"),
+                3: make_info("", "Failed - 0x08", "W01", "(2, 3)"),
+            },
+            1: {
+                1: make_info("1", "Pass - 0x00", "W01", "(5, 12)"),
+                2: make_info(None, "Pass - 0x00", "W01", "(2, 3)"),
+            },
+            2: {
+                1: make_info("1", "Failed - 0x08", "W02", "(5, 12)"),
+            },
+        }
+        drops, groups = compute_remeasure_stats(info, [0, 1, 2], match_wafer_xy=True)
+        assert drops == {(0, 2), (0, 3)}
+        assert groups == 2
+
+    def test_match_wafer_xy_falls_back_to_part_id_for_non_wafer_duts(self):
+        info = {
+            0: {1: make_info("FT-9", "Failed - 0x08", None, None)},
+            1: {1: make_info("FT-9", "Pass - 0x00", None, None)},
+        }
+        assert compute_remeasure_drops(info, [0, 1], match_wafer_xy=True) == {(0, 1)}
+
+    def test_resolve_superseded_dut_info_decodes_flags_preserving_container_type(self):
+        info = {
+            0: {
+                1: make_info("SN1", "Superseded - 0x09"),
+                2: list(make_info("SN1", "Superseded - 0x01")),
+                3: make_info("SN1", "Pass - 0x00"),
+            }
+        }
+        resolved = resolve_superseded_dut_info(info)
+        assert isinstance(resolved[0][1], tuple)
+        assert resolved[0][1][10] == "Failed - 0x09"
+        assert isinstance(resolved[0][2], list)
+        assert resolved[0][2][10] == "Pass - 0x01"
+        assert resolved[0][3][10] == "Pass - 0x00"
 
     def test_stdf_flagged_supersede_alone_makes_no_group(self):
         # rule (a) drops without a duplicate part — groups counts only

@@ -1662,8 +1662,8 @@ class MyWindow(QtWidgets.QMainWindow):
     def _exportDutExclusion(self, fids: list[int]) -> dict | None:
         '''
         Return latest-only DUT exclusions for Modern report exports when
-        HideRemeasured_cb (`settings.gen.hide_remeasured`) is checked.
-        Independent of the main GUI's "Latest Only" toggle.
+        Latest Only (`settings.gen.hide_remeasured`) is selected.
+        Independent of the main GUI's DUT Selection tab.
         '''
         settings = getSetting()
         if (
@@ -1672,17 +1672,34 @@ class MyWindow(QtWidgets.QMainWindow):
             or not settings.gen.hide_remeasured
         ):
             return None
-        return self.data_interface.getLatestOnlyExclusions(fids)
+        return self.data_interface.getLatestOnlyExclusions(
+            fids, match_wafer_xy=settings.gen.match_wafer_xy
+        )
+
+    def _exportKeepAll(self) -> bool:
+        '''
+        True when Modern report export is configured for Keep All (R&R) mode.
+        '''
+        settings = getSetting()
+        return bool(
+            self.data_interface is not None
+            and settings.gen.modern_export
+            and not settings.gen.hide_remeasured
+            and settings.gen.keep_all_runs
+        )
 
     def getFileInfoForReport(self, fids: list[int]):
         '''
         For report generator, File Info rows filtered by the given file ids.
         '''
         excl = self._exportDutExclusion(fids)
+        keep_all = self._exportKeepAll()
         source_rows = (
             self.fileMetaData
-            if excl is None
-            else self.data_interface.getFileMetaData(dut_exclusion=excl)
+            if excl is None and not keep_all
+            else self.data_interface.getFileMetaData(
+                dut_exclusion=excl, include_superseded=keep_all
+            )
         )
         info = []
         for row in source_rows:
@@ -1767,7 +1784,11 @@ class MyWindow(QtWidgets.QMainWindow):
         For report generator
         '''
         excl = self._exportDutExclusion(fids)
-        chart = self.genPlot(testTuple, head, sites, tabType, fids, dut_exclusion=excl)
+        keep_all = self._exportKeepAll()
+        chart = self.genPlot(
+            testTuple, head, sites, tabType, fids,
+            dut_exclusion=excl, include_superseded=keep_all,
+        )
         return pyqtGraphPlot2Bytes(chart)
     
     
@@ -1776,13 +1797,17 @@ class MyWindow(QtWidgets.QMainWindow):
         For report generator, kargs contains (testTuple or isHBIN)
         '''
         data = []
+        keep_all = self._exportKeepAll()
         if tabType in [tab.Trend, tab.Histo, tab.PPQQ]:
             testTuples = kargs["testTuples"]
-            # fork(falbany): re-measure filter — honor explicit drop-set or HideRemeasured_cb
+            # fork(falbany): re-measure filter — honor explicit drop-set or exporter DUT mode
             excl = kargs.get("dut_exclusion")
             if excl is None:
                 excl = self._exportDutExclusion(fids)
-            d = self.data_interface.getTestStatistics(testTuples, heads, sites, fids, dut_exclusion=excl)
+            d = self.data_interface.getTestStatistics(
+                testTuples, heads, sites, fids,
+                dut_exclusion=excl, include_superseded=keep_all,
+            )
             # add translated hheader, put an empty string for matching
             data.append([""] + [self.tr(h) for h in d["HHeader"]])
             # vheader + statistics
@@ -1792,7 +1817,9 @@ class MyWindow(QtWidgets.QMainWindow):
         elif tabType == tab.Bin:
             isHBIN = kargs["isHBIN"]
             d = self.data_interface.getBinStatistics(
-                heads, sites, fids, dut_exclusion=self._exportDutExclusion(fids)
+                heads, sites, fids,
+                dut_exclusion=self._exportDutExclusion(fids),
+                include_superseded=keep_all,
             )
             for vh, dataRow in zip(d["VHeader"], d["Rows"]):
                 if isHBIN == dataRow[0][-1]:
@@ -1805,17 +1832,21 @@ class MyWindow(QtWidgets.QMainWindow):
             # for the legacy exporter and the stacked wafer
             if "waferMapData" in kargs:
                 wafer_tuple = kargs["waferMapData"]
-                # Stacked Wafer Heat Map (-1) honors HideRemeasured_cb so
-                # retested/superseded dies are not double-counted; per-wafer
-                # sheets stay raw so merge_wafer_payloads keeps superseded-die
-                # orange borders and counts on the (Merged) sheet.
+                # Stacked Wafer Heat Map (-1) honors Latest Only so retested/
+                # superseded dies are not double-counted; per-wafer sheets stay
+                # raw in Latest Only so merge_wafer_payloads keeps orange
+                # superseded-die highlights on the (Merged) sheet. Keep All
+                # (R&R) includes superseded dies everywhere.
                 excl = self._exportDutExclusion(fids) if wafer_tuple[0] == -1 else None
                 return self.data_interface.getWaferReportPayload(
-                    wafer_tuple, sites, fids, dut_exclusion=excl
+                    wafer_tuple, sites, fids,
+                    dut_exclusion=excl, include_superseded=keep_all,
                 )
             waferTuples = kargs["testTuples"]
             d = self.data_interface.getWaferStatistics(
-                waferTuples, sites, dut_exclusion=self._exportDutExclusion(fids)
+                waferTuples, sites,
+                dut_exclusion=self._exportDutExclusion(fids),
+                include_superseded=keep_all,
             )
             for vh, dataRow in zip(d["VHeader"], d["Rows"]):
                 data.append([vh] + [ele[0] for ele in dataRow])

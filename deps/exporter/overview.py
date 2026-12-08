@@ -295,6 +295,8 @@ def build_overview_spec(  # pylint: disable=too-many-arguments,too-many-locals,t
     wafer_count: "int | None",
     generated: str,
     tr,
+    keep_all_runs: bool = False,
+    match_wafer_xy: bool = False,
 ) -> dict:
     """The full overview spec at close time — pure, every input already in
     the generator's hands. Returns ``{"title", "facts", "sheets", "notes"}``:
@@ -356,7 +358,12 @@ def build_overview_spec(  # pylint: disable=too-many-arguments,too-many-locals,t
         wafers_value = str(wafer_count)
     filters = []
     if hide_remeasured:
-        filters.append(tr("Re-measure filter ON (keep latest)"))
+        if match_wafer_xy:
+            filters.append(tr("Re-measure filter ON (keep latest, wafer X/Y)"))
+        else:
+            filters.append(tr("Re-measure filter ON (keep latest)"))
+    elif keep_all_runs:
+        filters.append(tr("Keep All runs ON (R&R)"))
     if split_temperature:
         filters.append(tr("Temperature split ON"))
     facts_rows = [

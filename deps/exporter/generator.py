@@ -412,6 +412,8 @@ class ModernReportGenerator(  # pylint: disable=too-many-ancestors,too-many-inst
                             else None
                         ),
                         hide_remeasured=getSetting().gen.hide_remeasured,
+                        keep_all_runs=getSetting().gen.keep_all_runs,
+                        match_wafer_xy=getSetting().gen.match_wafer_xy,
                         split_temperature=getSetting().gen.split_temperature,
                         wafer_heat_selected=(
                             ReportSelection.WaferHeatMap in self.selectedContents

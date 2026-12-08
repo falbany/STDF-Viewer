@@ -457,6 +457,25 @@ class TestBuildOverviewSpec:
         assert "312 re-measured DUTs dropped (kept latest)" in spec["notes"]
         assert spec["notes"][0] == "312 re-measured DUTs dropped (kept latest)"
 
+    def test_filters_row_reflects_wafer_xy_and_keep_all_modes(self, tr):
+        spec_xy = build_overview_spec(
+            **{
+                **spec_kwargs(hide_remeasured=True, split_temperature=False),
+                "match_wafer_xy": True,
+                "tr": tr,
+            }
+        )
+        assert dict(spec_xy["facts"])["Filters"] == "Re-measure filter ON (keep latest, wafer X/Y)"
+
+        spec_rr = build_overview_spec(
+            **{
+                **spec_kwargs(hide_remeasured=False, split_temperature=False),
+                "keep_all_runs": True,
+                "tr": tr,
+            }
+        )
+        assert dict(spec_rr["facts"])["Filters"] == "Keep All runs ON (R&R)"
+
     def test_spec_without_dut_context(self, tr):
         wss = make_book(
             ["Report Overview", "File Info", "Test Statistics", "DUT Summary"]
