@@ -140,3 +140,6 @@ class TestInsertReportImage:
         # classic spacing math: rows = ceil((scaled_h / 96) / 0.21) = ceil(24/0.21)
         assert self.consumed == math.ceil((2304 / PX_PER_INCH) / ROW_HEIGHT_IN)
         assert self.consumed == 115
+
+    def test_none_image_returns_zero_rows_without_touching_sheet(self):
+        assert insert_report_image(None, None, row=0) == 0

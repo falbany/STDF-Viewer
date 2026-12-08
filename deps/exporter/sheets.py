@@ -72,19 +72,24 @@ def plain_table_spec(
     }
 
 
-def insert_report_image(ws, image_io: BytesIO, row: int, target_width_in: float = 12.0) -> int:
+def insert_report_image(
+    ws, image_io: BytesIO | None, row: int, target_width_in: float = 12.0
+) -> int:
     """Embed ``image_io`` (PNG) at column A of 0-based ``row``, scaled to
     ``target_width_in`` inches wide with the aspect ratio preserved.
 
     The pixel dimensions are probed with Pillow and the scale factors are
     passed to xlsxwriter's ``insert_image`` (xlsxwriter stores the original
     image + x/y scale). ``image_io`` is rewound before probing and before
-    the insert — a BytesIO is consumed by reading.
+    the insert — a BytesIO is consumed by reading. Returns 0 when
+    ``image_io`` is None (e.g. every DUT for that block was superseded).
 
     Returns the number of sheet rows the scaled image spans —
     ``ceil((scaled_height_px / 96) / 0.21)`` — mirroring the classic
     exporter's post-image row advance so following content clears the image.
     """
+    if image_io is None:
+        return 0
     image_io.seek(0)
     with PILImage.open(image_io) as probe:
         width_px, height_px = probe.size

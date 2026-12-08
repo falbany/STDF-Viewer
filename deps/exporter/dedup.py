@@ -22,6 +22,8 @@ loads rank by STDF timestamps — the app-default "latest" rule shared by
 the wafer merge (see the 2026-11-13 wafer-merge design).
 """
 
+from deps.dut_supersede import normalize_stdf_timestamp
+
 # The loader's supersede mark, as rendered by the SQL CASE into the DUT
 # Flag text of the full dutInfo fetch.
 _SUPERSEDED_PREFIX = "Superseded"
@@ -68,19 +70,31 @@ def file_dates_from_rows(
     }
 
 
-def compute_fid_ranks(file_dates: dict[int, tuple[int, str, str]]) -> dict[int, int]:
+def compute_fid_ranks(
+    file_dates: dict[int, tuple[int, str, str] | tuple[int, str, str, bool | None]],
+) -> dict[int, int]:
     """Ascending supersede rank per Fid — the app-default "latest" rule.
 
-    Merge-utility mode (any fid with more than one SubFid in File_List):
-    the user deliberately ordered the files, so rank = Fid. Open-button
-    mode: Fid is arbitrary open order and must not be trusted, so rank
-    follows MRR FINISH_T, falling back to MIR START_T when missing, with
-    Fid breaking perfect ties — ranks 0..n-1, later measurement higher.
+    Merge-utility mode (explicit 4th tuple flag True, or any fid with more
+    than one SubFid in File_List): the user deliberately ordered the files,
+    so rank = Fid. Open-button mode: Fid is arbitrary open order and must
+    not be trusted, so rank follows MRR FINISH_T, falling back to MIR
+    START_T when missing, with Fid breaking perfect ties — ranks 0..n-1,
+    later measurement higher.
     """
-    if any(n > 1 for n, _finish, _start in file_dates.values()):
+    if any(
+        (entry[3] if entry[3] is not None else entry[0] > 1)
+        if len(entry) > 3
+        else entry[0] > 1
+        for entry in file_dates.values()
+    ):
         return {fid: fid for fid in file_dates}
     ordered = sorted(
-        file_dates, key=lambda fid: (file_dates[fid][1] or file_dates[fid][2] or "", fid)
+        file_dates,
+        key=lambda fid: (
+            normalize_stdf_timestamp(file_dates[fid][1] or file_dates[fid][2]),
+            fid,
+        ),
     )
     return {fid: rank for rank, fid in enumerate(ordered)}
 

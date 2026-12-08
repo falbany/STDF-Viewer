@@ -230,6 +230,8 @@ class MyWindow(QtWidgets.QMainWindow):
         self.ui.file_selection.hide()
         # track widgets whose click signal has already been connected
         self._connectedCbs = set()
+        # fork(falbany): issue #208 track whether pending load came from MergePanel
+        self._pendingMergedLoad: bool | None = None
         self.translatorUI = QTranslator(self)
         self.translatorCode = QTranslator(self)
         # init and connect signals
@@ -721,6 +723,11 @@ class MyWindow(QtWidgets.QMainWindow):
         selectedBin: a list of (fid, isHBIN, [bin_num])
         '''
         selectedDutIndex = self.data_interface.DatabaseFetcher.getDUTIndexFromBin(selectedBin)
+        excl = self._activeDutExclusion()
+        if excl:
+            selectedDutIndex = [
+                (fid, dut) for fid, dut in selectedDutIndex if dut not in excl.get(fid, ())
+            ]
         if selectedDutIndex:
             self.showDutDataTable(selectedDutIndex)
     
@@ -731,6 +738,14 @@ class MyWindow(QtWidgets.QMainWindow):
         selectedDie: a list of (waferInd, fid, (x, y))
         '''
         selectedDutIndex = self.data_interface.DatabaseFetcher.getDUTIndexFromXY(selectedDie)
+        excl = self._activeDutExclusion()
+        if excl is not None:
+            checkedFiles = set(self.getCheckedFiles())
+            selectedDutIndex = [
+                (fid, dut)
+                for fid, dut in selectedDutIndex
+                if fid in checkedFiles and dut not in excl.get(fid, ())
+            ]
         if selectedDutIndex:
             self.showDutDataTable(selectedDutIndex)
     
@@ -845,10 +860,13 @@ class MyWindow(QtWidgets.QMainWindow):
         
         
     def connectCheckbox(self):
-        # bind functions to all file/head/site checkboxes, but only once per widget
+        # bind functions to all file/head/site/dut checkboxes, but only once per widget
         if id(self.ui.All) not in self._connectedCbs:
             self.ui.All.clicked.connect(self.onSelect)
             self._connectedCbs.add(id(self.ui.All))
+        if id(self.ui.latestOnly_cb) not in self._connectedCbs:
+            self.ui.latestOnly_cb.clicked.connect(self.onSelect)
+            self._connectedCbs.add(id(self.ui.latestOnly_cb))
         # iterate the dicts directly to avoid an extra list holding every checkbox
         for cb_dict in (self.site_cb_dict, self.head_cb_dict, self.file_cb_dict):
             for cb in cb_dict.values():
@@ -1032,10 +1050,36 @@ class MyWindow(QtWidgets.QMainWindow):
             model.appendRow(QtGui.QStandardItem(data))
 
 
+    def isLatestOnly(self) -> bool:
+        return self.ui.latestOnly_cb.isChecked()
+
+    def _activeDutExclusion(self, selectFiles: list[int] | None = None) -> dict | None:
+        if self.data_interface is None or not self.isLatestOnly():
+            return None
+        fids = self.getCheckedFiles() if selectFiles is None else selectFiles
+        return self.data_interface.getLatestOnlyExclusions(fids)
+
+    def _readWaferIndexMap(self) -> dict[tuple[int, int], int]:
+        mapping: dict[tuple[int, int], int] = {}
+        query = QtSql.QSqlQuery(
+            "SELECT Fid, DUTIndex, WaferIndex FROM Dut_Info WHERE WaferIndex IS NOT NULL",
+            self.db_dut,
+        )
+        while query.next():
+            mapping[(int(query.value(0)), int(query.value(1)))] = int(query.value(2))
+        return mapping
+
     def updateFileHeader(self):
         if isinstance(self.data_interface, DataInterface):
             self.fileMetaData = self.data_interface.getFileMetaData()
-            self.applyFileInfoRows(self.fileMetaData, selectFiles=self.getCheckedFiles())
+            selFiles = self.getCheckedFiles()
+            excl = self._activeDutExclusion(selFiles)
+            rows = (
+                self.fileMetaData
+                if excl is None
+                else self.data_interface.getFileMetaData(dut_exclusion=excl)
+            )
+            self.applyFileInfoRows(rows, selectFiles=selFiles)
     
     
     def showEarlyFileInfo(self, payload: dict):
@@ -1111,6 +1155,7 @@ class MyWindow(QtWidgets.QMainWindow):
         header = self.ui.dutInfoTable.horizontalHeader()
         header.setVisible(True)
         
+        self.proxyModel_tmodel_dut.setExcludedDuts(None)
         self.tmodel_dut.setQuery(QtSql.QSqlQuery(DUT_SUMMARY_QUERY, self.db_dut))
         
         for column in range(0, header.count()):
@@ -1237,19 +1282,30 @@ class MyWindow(QtWidgets.QMainWindow):
             selHeads = set(self.getCheckedHeads())
             selSites = set(self.getCheckedSites())
             selFiles = set(self.getCheckedFiles())
+            latestOnly = self.isLatestOnly()
 
             tabChanged = currentTab != self.preTab
-            (preHeads, preSites, preTests, preFiles) = self.selectionTracker.setdefault(currentTab, 
-                                                                           (None, None, None, None))
+            (preHeads, preSites, preTests, preFiles, preLatestOnly) = self.selectionTracker.setdefault(
+                currentTab, (None, None, None, None, None)
+            )
             filesChanged = preFiles != selFiles
+            latestOnlyChanged = preLatestOnly != latestOnly
             # the wafer list only exists on the wafer tab and is the only
             # content that depends on the file selection, rebuild it before
             # reading the wafer selection
             if currentTab == tab.Wafer and filesChanged:
                 self.refreshWaferList()
+            if filesChanged or latestOnlyChanged:
+                sortedFiles = sorted(selFiles)
+                excl = self._activeDutExclusion(sortedFiles)
+                infoRows = (
+                    self.fileMetaData
+                    if excl is None
+                    else self.data_interface.getFileMetaData(dut_exclusion=excl)
+                )
+                self.applyFileInfoRows(infoRows, selectFiles=sortedFiles)
             if filesChanged:
-                # the file selection filters the File Info and GDR&DTR tables too
-                self.applyFileInfoRows(self.fileMetaData, selectFiles=sorted(selFiles))
+                # the file selection filters the GDR&DTR table too
                 self.proxyModel_tmodel_datalog.setSelectedFiles(selFiles)
                 # row heights are not preserved when the proxy re-filters
                 self.ui.datalogTable.resizeRowsToContents()
@@ -1258,7 +1314,8 @@ class MyWindow(QtWidgets.QMainWindow):
             if (preHeads != selHeads or
                 preSites != selSites or
                 preTests != selTests or
-                preFiles != selFiles):
+                preFiles != selFiles or
+                latestOnlyChanged):
                 # if any changes, update current tab
                 updateTab = True
                 updateStat = True
@@ -1277,12 +1334,16 @@ class MyWindow(QtWidgets.QMainWindow):
             
             self.preTab = currentTab
             # always update pre selection at last
-            self.selectionTracker[currentTab] = (selHeads, selSites, selTests, selFiles)
+            self.selectionTracker[currentTab] = (selHeads, selSites, selTests, selFiles, latestOnly)
     
     
     def isTestFail(self, selected_string: str) -> str:
         testTuple = parseTestString(selected_string, False)
-        testPass = self.data_interface.checkTestPassFail(testTuple)
+        selFiles = self.getCheckedFiles()
+        excl = self._activeDutExclusion(selFiles)
+        testPass = self.data_interface.checkTestPassFail(
+            testTuple, selectFiles=selFiles, dut_exclusion=excl
+        )
         settings = getSetting()
         
         if testPass:
@@ -1293,7 +1354,9 @@ class MyWindow(QtWidgets.QMainWindow):
             return "Fail"
         
         # check if cpk is lower than the threshold
-        cpkList = self.data_interface.getTestCpkList(testTuple)
+        cpkList = self.data_interface.getTestCpkList(
+            testTuple, selectFiles=selFiles, dut_exclusion=excl
+        )
         for cpk in cpkList:
             if not np.isnan(cpk):
                 # check cpk only if it's valid
@@ -1333,10 +1396,12 @@ class MyWindow(QtWidgets.QMainWindow):
             return
 
         settings = getSetting()
+        selFiles = self.getCheckedFiles()
         d = self.data_interface.getTestDataTableContent(self.getSelectedTests(), 
                                                         self.getCheckedHeads(), 
                                                         self.getCheckedSites(),
-                                                        self.getCheckedFiles())
+                                                        selFiles,
+                                                        dut_exclusion=self._activeDutExclusion(selFiles))
         self.tmodel_data.setTestData(d["Data"])
         self.tmodel_data.setTestInfo(d["TestInfo"])
         self.tmodel_data.setDutIndexMap(d["dut2ind"])
@@ -1367,11 +1432,13 @@ class MyWindow(QtWidgets.QMainWindow):
         selSites = self.getCheckedSites()
         selHeads = self.getCheckedHeads()
         selFiles = self.getCheckedFiles()
+        excl = self._activeDutExclusion(selFiles)
         # update Test Data table in info tab
         if tabType == tab.Info:
             # filter dut summary table if in Info tab and head & site changed
             self.proxyModel_tmodel_dut.updateHeadsSites(selHeads, selSites)
             self.proxyModel_tmodel_dut.setSelectedFiles(selFiles)
+            self.proxyModel_tmodel_dut.setExcludedDuts(excl)
             self.updateTestDataTable()
             return
         
@@ -1386,7 +1453,7 @@ class MyWindow(QtWidgets.QMainWindow):
         self.clearCurrentTab(tabType)
         tabLayout: QtWidgets.QVBoxLayout = self.tab_dict[tabType]["layout"]
         for testTuple, head in product(selTests, selHeads):
-            chart = self.genPlot(testTuple, head, selSites, tabType, selFiles)
+            chart = self.genPlot(testTuple, head, selSites, tabType, selFiles, dut_exclusion=excl)
             if isinstance(chart, QtWidgets.QGraphicsView):
                 tabLayout.addWidget(chart)
             elif isinstance(chart, list):
@@ -1401,6 +1468,8 @@ class MyWindow(QtWidgets.QMainWindow):
         
         tabType = self.ui.tabControl.currentIndex()
         selTests = self.getSelectedTests()
+        selFiles = self.getCheckedFiles()
+        excl = self._activeDutExclusion(selFiles)
         horizontalHeader = self.ui.dataTable.horizontalHeader()
         verticalHeader = self.ui.dataTable.verticalHeader()
         settings = getSetting()
@@ -1410,7 +1479,8 @@ class MyWindow(QtWidgets.QMainWindow):
             d = self.data_interface.getTestStatistics(selTests, 
                                                       self.getCheckedHeads(), 
                                                       self.getCheckedSites(),
-                                                      self.getCheckedFiles())
+                                                      selFiles,
+                                                      dut_exclusion=excl)
             HHeader = d["HHeader"]
             indexOfFail = HHeader.index("Fail Num")
             indexOfCpk = HHeader.index("Cpk")
@@ -1439,11 +1509,13 @@ class MyWindow(QtWidgets.QMainWindow):
             if tabType == tab.Bin:
                 d = self.data_interface.getBinStatistics(self.getCheckedHeads(), 
                                                          self.getCheckedSites(),
-                                                         self.getCheckedFiles())
+                                                         selFiles,
+                                                         dut_exclusion=excl)
             else:
                 # wafer tab
                 d = self.data_interface.getWaferStatistics(selTests, 
-                                                           self.getCheckedSites())
+                                                           self.getCheckedSites(),
+                                                           dut_exclusion=excl)
             self.bwmodel.setContent(d["Rows"])
             self.bwmodel.setColumnCount(d["maxLen"])
             self.bwmodel.setHHeader([])
@@ -1466,7 +1538,15 @@ class MyWindow(QtWidgets.QMainWindow):
         horizontalHeader.setMinimumSectionSize(80)
                 
     
-    def genPlot(self, testTuple: tuple, head: int, selectSites: list[int], tabType: tab, selectFiles: list[int]):
+    def genPlot(
+        self,
+        testTuple: tuple,
+        head: int,
+        selectSites: list[int],
+        tabType: tab,
+        selectFiles: list[int],
+        dut_exclusion: dict | None = None,
+    ):
         '''
         testTuple: (test_num, pmr, test_name)
         For wafer: (wafer index, file id, wafer name)
@@ -1474,7 +1554,9 @@ class MyWindow(QtWidgets.QMainWindow):
                      only aggregates these files
         '''
         if tabType == tab.Trend:
-            tdata = self.data_interface.getTrendChartData(testTuple, head, selectSites, selectFiles)
+            tdata = self.data_interface.getTrendChartData(
+                testTuple, head, selectSites, selectFiles, dut_exclusion=dut_exclusion
+            )
             tchart = TrendChart()
             tchart.setFileNames(self.data_interface.getFileNames())
             tchart.setData(tdata)
@@ -1483,7 +1565,9 @@ class MyWindow(QtWidgets.QMainWindow):
                 return tchart
         
         elif tabType == tab.Histo:
-            tdata = self.data_interface.getTrendChartData(testTuple, head, selectSites, selectFiles)
+            tdata = self.data_interface.getTrendChartData(
+                testTuple, head, selectSites, selectFiles, dut_exclusion=dut_exclusion
+            )
             hchart = HistoChart()
             hchart.setFileNames(self.data_interface.getFileNames())
             hchart.setData(tdata)
@@ -1492,7 +1576,9 @@ class MyWindow(QtWidgets.QMainWindow):
                 return hchart
         
         elif tabType == tab.Wafer:
-            wdata = self.data_interface.getWaferMapData(testTuple, selectSites, selectFiles)
+            wdata = self.data_interface.getWaferMapData(
+                testTuple, selectSites, selectFiles, dut_exclusion=dut_exclusion
+            )
             wchart = WaferMap()
             wchart.setWaferData(wdata)
             if wchart.validData:
@@ -1503,7 +1589,9 @@ class MyWindow(QtWidgets.QMainWindow):
             bcharts = []
             # one site per binchart
             for site in selectSites:
-                bdata = self.data_interface.getBinChartData(head, site, selectFiles)
+                bdata = self.data_interface.getBinChartData(
+                    head, site, selectFiles, dut_exclusion=dut_exclusion
+                )
                 bchartgen = BinChartGenerator()
                 bchartgen.setBinData(bdata)
                 if bchartgen.validData:
@@ -1516,12 +1604,33 @@ class MyWindow(QtWidgets.QMainWindow):
         return None
             
             
+    def _exportDutExclusion(self, fids: list[int]) -> dict | None:
+        '''
+        Return latest-only DUT exclusions for Modern report exports when
+        HideRemeasured_cb (`settings.gen.hide_remeasured`) is checked.
+        Independent of the main GUI's "Latest Only" toggle.
+        '''
+        settings = getSetting()
+        if (
+            self.data_interface is None
+            or not settings.gen.modern_export
+            or not settings.gen.hide_remeasured
+        ):
+            return None
+        return self.data_interface.getLatestOnlyExclusions(fids)
+
     def getFileInfoForReport(self, fids: list[int]):
         '''
         For report generator, File Info rows filtered by the given file ids.
         '''
+        excl = self._exportDutExclusion(fids)
+        source_rows = (
+            self.fileMetaData
+            if excl is None
+            else self.data_interface.getFileMetaData(dut_exclusion=excl)
+        )
         info = []
-        for row in self.fileMetaData:
+        for row in source_rows:
             # the first element is the field name, the rest is one value per file
             infoRow = [self.tr(row[0])] + [row[fid + 1] for fid in fids if fid + 1 < len(row)]
             info.append([ele if isinstance(ele, str) else str(ele) for ele in infoRow])
@@ -1552,9 +1661,12 @@ class MyWindow(QtWidgets.QMainWindow):
 
     def getFileDatesForReport(self, fids: list[int]) -> dict:
         # fork(falbany): supersede ordering — per-Fid SubFid counts + STDF
-        # timestamps (FINISH_T / START_T) for the "latest" rank map
+        # timestamps (FINISH_T / START_T) + explicit merge flag for the "latest" rank map
         dates = self.data_interface.DatabaseFetcher.getFileDates()
-        return {fid: dates[fid] for fid in fids if fid in dates}
+        is_merged = self.data_interface.isMergeMode()
+        if is_merged is None:
+            return {fid: dates[fid] for fid in fids if fid in dates}
+        return {fid: (*dates[fid], is_merged) for fid in fids if fid in dates}
     
     
     def getDatalogForReport(self, fids: list[int]):
@@ -1599,7 +1711,8 @@ class MyWindow(QtWidgets.QMainWindow):
         '''
         For report generator
         '''
-        chart = self.genPlot(testTuple, head, sites, tabType, fids)
+        excl = self._exportDutExclusion(fids)
+        chart = self.genPlot(testTuple, head, sites, tabType, fids, dut_exclusion=excl)
         return pyqtGraphPlot2Bytes(chart)
     
     
@@ -1610,8 +1723,11 @@ class MyWindow(QtWidgets.QMainWindow):
         data = []
         if tabType in [tab.Trend, tab.Histo, tab.PPQQ]:
             testTuples = kargs["testTuples"]
-            # fork(falbany): re-measure filter — honor the drop-set in stats
-            d = self.data_interface.getTestStatistics(testTuples, heads, sites, fids, dut_exclusion=kargs.get("dut_exclusion"))
+            # fork(falbany): re-measure filter — honor explicit drop-set or HideRemeasured_cb
+            excl = kargs.get("dut_exclusion")
+            if excl is None:
+                excl = self._exportDutExclusion(fids)
+            d = self.data_interface.getTestStatistics(testTuples, heads, sites, fids, dut_exclusion=excl)
             # add translated hheader, put an empty string for matching
             data.append([""] + [self.tr(h) for h in d["HHeader"]])
             # vheader + statistics
@@ -1620,7 +1736,9 @@ class MyWindow(QtWidgets.QMainWindow):
             
         elif tabType == tab.Bin:
             isHBIN = kargs["isHBIN"]
-            d = self.data_interface.getBinStatistics(heads, sites, fids)
+            d = self.data_interface.getBinStatistics(
+                heads, sites, fids, dut_exclusion=self._exportDutExclusion(fids)
+            )
             for vh, dataRow in zip(d["VHeader"], d["Rows"]):
                 if isHBIN == dataRow[0][-1]:
                     data.append([vh] + [ele[0] for ele in dataRow])
@@ -1631,11 +1749,19 @@ class MyWindow(QtWidgets.QMainWindow):
             # for the new exporter; the classic body below stays untouched
             # for the legacy exporter and the stacked wafer
             if "waferMapData" in kargs:
+                wafer_tuple = kargs["waferMapData"]
+                # Stacked Wafer Heat Map (-1) honors HideRemeasured_cb so
+                # retested/superseded dies are not double-counted; per-wafer
+                # sheets stay raw so merge_wafer_payloads keeps superseded-die
+                # orange borders and counts on the (Merged) sheet.
+                excl = self._exportDutExclusion(fids) if wafer_tuple[0] == -1 else None
                 return self.data_interface.getWaferReportPayload(
-                    kargs["waferMapData"], sites, fids
+                    wafer_tuple, sites, fids, dut_exclusion=excl
                 )
             waferTuples = kargs["testTuples"]
-            d = self.data_interface.getWaferStatistics(waferTuples, sites)
+            d = self.data_interface.getWaferStatistics(
+                waferTuples, sites, dut_exclusion=self._exportDutExclusion(fids)
+            )
             for vh, dataRow in zip(d["VHeader"], d["Rows"]):
                 data.append([vh] + [ele[0] for ele in dataRow])
 
@@ -1663,11 +1789,12 @@ class MyWindow(QtWidgets.QMainWindow):
         gc.collect()
     
     
-    def callFileLoader(self, paths: list[list[str]]):
+    def callFileLoader(self, paths: list[list[str]], is_merged: bool = False):
         '''
         Open input STDF files groups
         '''
         if paths:
+            self._pendingMergedLoad = is_merged
             self.loader.loadFile(paths)
 
         
@@ -1684,6 +1811,7 @@ class MyWindow(QtWidgets.QMainWindow):
     
     
     def loadDatabase(self, dbPath: str):
+        self._pendingMergedLoad = None
         di = DataInterface()
         di.dbPath = dbPath
         self.signals.dataInterfaceSignal.emit(di)
@@ -1720,6 +1848,11 @@ class MyWindow(QtWidgets.QMainWindow):
             # 
             # Add a simple query before starting index build thread avoids the issue.
             QtSql.QSqlQuery(SIMPLE_PROBE, self.db_dut)
+            # fork(falbany): issue #208 merge mode + exact WaferIndex lookup
+            # read via already-open QtSql connection before index build starts
+            self.data_interface.setMergeMode(self._pendingMergedLoad)
+            if self.data_interface.containsWafer:
+                self.data_interface.setWaferIndexMap(self._readWaferIndexMap())
             # index build thread must be started after QtSql's first statement
             self.data_interface.DatabaseFetcher.startIndexBuild()
             

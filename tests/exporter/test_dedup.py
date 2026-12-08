@@ -151,6 +151,21 @@ class TestComputeFidRanks:
         dates = {3: (1, "same", "same"), 1: (1, "same", "same")}
         assert compute_fid_ranks(dates) == {1: 0, 3: 1}
 
+    def test_explicit_merge_flag_in_4th_slot_overrides_timestamps(self):
+        # MergePanel with 2 single-file groups: explicit is_merged=True keeps Fid order
+        dates = {
+            0: (1, "2026-01-09 10:00:00 (UTC+00:00)", "", True),
+            1: (1, "2026-01-01 10:00:00 (UTC+00:00)", "", True),
+        }
+        assert compute_fid_ranks(dates) == {0: 0, 1: 1}
+
+    def test_dst_offset_timestamps_order_by_utc_instant(self):
+        dates = {
+            0: (1, "2026-10-25 02:15:00 (UTC+01:00)", ""),  # 01:15 UTC (later)
+            1: (1, "2026-10-25 02:30:00 (UTC+02:00)", ""),  # 00:30 UTC (earlier)
+        }
+        assert compute_fid_ranks(dates) == {1: 0, 0: 1}
+
 
 class TestFileDatesFromRows:
     def test_rows_shaped_to_dates(self):
