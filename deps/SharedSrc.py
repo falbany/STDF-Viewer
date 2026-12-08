@@ -111,7 +111,9 @@ class GeneralConfig(BaseModel):
     hide_inf: bool = Field(True, alias="Hide Infinite Value")
     vert_bar: bool = Field(False, alias="Vertical BarGraph")
     modern_export: bool = Field(True, alias="Modern Export")  # fork(falbany): modern exporter toggle
-    hide_remeasured: bool = Field(False, alias="Hide Remeasured")  # fork(falbany): hide re-measured DUTs toggle
+    hide_remeasured: bool = Field(False, alias="Hide Remeasured")  # fork(falbany): hide re-measured DUTs toggle (Latest Only)
+    keep_all_runs: bool = Field(False, alias="Keep All Runs")  # fork(falbany): Keep All (R&R) exporter mode
+    match_wafer_xy: bool = Field(False, alias="Match Wafer XY")  # fork(falbany): match wafer dies by (WAFER_ID, X, Y)
     split_temperature: bool = Field(False, alias="Split Temperature")  # fork(falbany): split Test Summary by temperature
     wafer_heat_map: bool = Field(True, alias="Wafer Heat Map")  # fork(falbany): Wafer Heat Map sheet toggle (modern-only)
     test_correlation: bool = Field(False, alias="Test Correlation")  # fork(falbany): Test Correlation Map sheet toggle (modern-only)

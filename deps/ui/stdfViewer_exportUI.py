@@ -13,7 +13,7 @@ from PyQt5 import QtCore, QtGui, QtWidgets
 class Ui_exportUI(object):
     def setupUi(self, exportUI):
         exportUI.setObjectName("exportUI")
-        exportUI.resize(644, 346)
+        exportUI.resize(644, 376)
         exportUI.setStyleSheet("")
         self.verticalLayout_7 = QtWidgets.QVBoxLayout(exportUI)
         self.verticalLayout_7.setObjectName("verticalLayout_7")
@@ -130,9 +130,47 @@ class Ui_exportUI(object):
         self.ModernReport_cb = QtWidgets.QCheckBox(self.contentPage)  # fork(falbany): modern exporter toggle
         self.ModernReport_cb.setObjectName("ModernReport_cb")
         self.verticalLayout_2.addWidget(self.ModernReport_cb)
-        self.HideRemeasured_cb = QtWidgets.QCheckBox(self.contentPage)  # fork(falbany): hide re-measured DUTs toggle
-        self.HideRemeasured_cb.setObjectName("HideRemeasured_cb")
-        self.verticalLayout_2.addWidget(self.HideRemeasured_cb)
+        # fork(falbany): tri-state DUT Selection mode (Default / Latest Only / Keep All R&R) + wafer (X, Y) match
+        self.horizontalLayout_dutMode = QtWidgets.QHBoxLayout()
+        self.horizontalLayout_dutMode.setContentsMargins(16, 2, 0, 0)
+        self.horizontalLayout_dutMode.setSpacing(12)
+        self.horizontalLayout_dutMode.setObjectName("horizontalLayout_dutMode")
+        self.dutModeLabel = QtWidgets.QLabel(self.contentPage)
+        self.dutModeLabel.setObjectName("dutModeLabel")
+        self.horizontalLayout_dutMode.addWidget(self.dutModeLabel)
+        self.dutModeGroup = QtWidgets.QButtonGroup(self.contentPage)
+        self.dutModeGroup.setObjectName("dutModeGroup")
+        self.SupersedeDefault_rb = QtWidgets.QRadioButton(self.contentPage)
+        self.SupersedeDefault_rb.setChecked(True)
+        self.SupersedeDefault_rb.setObjectName("SupersedeDefault_rb")
+        self.dutModeGroup.addButton(self.SupersedeDefault_rb)
+        self.horizontalLayout_dutMode.addWidget(self.SupersedeDefault_rb)
+        self.SupersedeLatest_rb = QtWidgets.QRadioButton(self.contentPage)
+        self.SupersedeLatest_rb.setChecked(False)
+        self.SupersedeLatest_rb.setObjectName("SupersedeLatest_rb")
+        self.dutModeGroup.addButton(self.SupersedeLatest_rb)
+        self.horizontalLayout_dutMode.addWidget(self.SupersedeLatest_rb)
+        self.SupersedeKeepAll_rb = QtWidgets.QRadioButton(self.contentPage)
+        self.SupersedeKeepAll_rb.setChecked(False)
+        self.SupersedeKeepAll_rb.setObjectName("SupersedeKeepAll_rb")
+        self.dutModeGroup.addButton(self.SupersedeKeepAll_rb)
+        self.horizontalLayout_dutMode.addWidget(self.SupersedeKeepAll_rb)
+        spacerItem_dutMode = QtWidgets.QSpacerItem(20, 20, QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Minimum)
+        self.horizontalLayout_dutMode.addItem(spacerItem_dutMode)
+        self.verticalLayout_2.addLayout(self.horizontalLayout_dutMode)
+        self.horizontalLayout_waferXY = QtWidgets.QHBoxLayout()
+        self.horizontalLayout_waferXY.setContentsMargins(32, 0, 0, 2)
+        self.horizontalLayout_waferXY.setSpacing(0)
+        self.horizontalLayout_waferXY.setObjectName("horizontalLayout_waferXY")
+        self.MatchWaferXY_cb = QtWidgets.QCheckBox(self.contentPage)
+        self.MatchWaferXY_cb.setChecked(False)
+        self.MatchWaferXY_cb.setEnabled(False)
+        self.MatchWaferXY_cb.setAttribute(QtCore.Qt.WA_AlwaysShowToolTips, True)
+        self.MatchWaferXY_cb.setObjectName("MatchWaferXY_cb")
+        self.horizontalLayout_waferXY.addWidget(self.MatchWaferXY_cb)
+        spacerItem_waferXY = QtWidgets.QSpacerItem(20, 20, QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Minimum)
+        self.horizontalLayout_waferXY.addItem(spacerItem_waferXY)
+        self.verticalLayout_2.addLayout(self.horizontalLayout_waferXY)
         self.SplitTemperature_cb = QtWidgets.QCheckBox(self.contentPage)  # fork(falbany): split DUT Summary by temperature
         self.SplitTemperature_cb.setObjectName("SplitTemperature_cb")
         self.verticalLayout_2.addWidget(self.SplitTemperature_cb)
@@ -430,7 +468,48 @@ class Ui_exportUI(object):
         self.Stat_cb.setText(_translate("exportUI", "Test Statistics"))
         self.GDR_DTR_cb.setText(_translate("exportUI", "GDR DTR Summary"))
         self.ModernReport_cb.setText(_translate("exportUI", "Modern Report"))  # fork(falbany): modern exporter toggle
-        self.HideRemeasured_cb.setText(_translate("exportUI", "Hide re-measured DUTs (keep latest)"))  # fork(falbany): hide re-measured DUTs toggle
+        self.dutModeLabel.setText(_translate("exportUI", "DUT Selection:"))
+        self.dutModeLabel.setToolTip(
+            _translate(
+                "exportUI",
+                "Control how repeated DUT measurements (retests / R&R runs) are handled in the exported Modern report",
+            )
+        )
+        self.SupersedeDefault_rb.setText(_translate("exportUI", "Default"))
+        self.SupersedeDefault_rb.setToolTip(
+            _translate(
+                "exportUI",
+                "Standard STDF behavior: only supersede repeated runs flagged by PRR.PART_FLG within a single file.\n"
+                "All occurrences across multiple files remain visible.",
+            )
+        )
+        self.SupersedeLatest_rb.setText(_translate("exportUI", "Latest Only"))
+        self.SupersedeLatest_rb.setToolTip(
+            _translate(
+                "exportUI",
+                "Hide re-measured DUTs and keep only the latest measurement per (WAFER_ID, PART_ID) across opened or merged files.\n"
+                "• Merged files: last occurrence in merge order wins.\n"
+                "• Opened files: latest timestamp (FINISH_T / START_T) wins.\n"
+                "• Also generates a (Merged) wafer sheet per shared WAFER_ID.",
+            )
+        )
+        self.SupersedeKeepAll_rb.setText(_translate("exportUI", "Keep All (R&R)"))
+        self.SupersedeKeepAll_rb.setToolTip(
+            _translate(
+                "exportUI",
+                "Repeatability & Reproducibility (R&R / GRR) mode: keep every test run of the same PART_ID,\n"
+                "ignoring single-file STDF supersede flags and showing each run's original Pass/Fail status.",
+            )
+        )
+        self.MatchWaferXY_cb.setText(_translate("exportUI", "Match wafer dies by (X, Y)"))
+        self.MatchWaferXY_cb.setToolTip(
+            _translate(
+                "exportUI",
+                "In Latest Only mode, match wafer dies by (WAFER_ID, X, Y) instead of (WAFER_ID, PART_ID).\n"
+                "Use this for partial wafer retests where the prober resets PART_ID numbering or leaves PART_ID blank.\n"
+                "Non-wafer DUTs without (X, Y) coordinates still match by PART_ID.",
+            )
+        )
         self.SplitTemperature_cb.setText(_translate("exportUI", "Split Temperature"))  # fork(falbany): split DUT Summary by temperature
         self.PPQQ_cb.setText(_translate("exportUI", "Normal Validation"))
         self.Correlation_cb.setText(_translate("exportUI", "Correlation"))

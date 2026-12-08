@@ -1183,6 +1183,7 @@ class DataInterface:
         selectSites: list,
         selectFiles: list,
         dut_exclusion: dict | None = None,
+        include_superseded: bool = False,
     ) -> dict:
         '''
         Bundled per-wafer payload for the report exporter's cell-grid bin
@@ -1194,13 +1195,26 @@ class DataInterface:
             # issue #5 stacked wafer tuple: cross-wafer fail-count
             # aggregation — no per-wafer stats/palette/BinPF machinery
             map_data = self.getWaferMapData(
-                waferTuple, selectSites, selectFiles, dut_exclusion=dut_exclusion
+                waferTuple,
+                selectSites,
+                selectFiles,
+                dut_exclusion=dut_exclusion,
+                include_superseded=include_superseded,
             )
             return stacked_report_payload(map_data, selectSites, selectFiles)
-        stats = self.getWaferStatistics([waferTuple], selectSites, dut_exclusion=dut_exclusion)
+        stats = self.getWaferStatistics(
+            [waferTuple],
+            selectSites,
+            dut_exclusion=dut_exclusion,
+            include_superseded=include_superseded,
+        )
         rows = wafer_payload_rows(stats)
         map_data = self.getWaferMapData(
-            waferTuple, selectSites, selectFiles, dut_exclusion=dut_exclusion
+            waferTuple,
+            selectSites,
+            selectFiles,
+            dut_exclusion=dut_exclusion,
+            include_superseded=include_superseded,
         )
         if map_data:
             map_data["Palette"] = wafer_bin_palette(

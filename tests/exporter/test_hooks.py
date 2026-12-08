@@ -56,6 +56,20 @@ def test_hide_remeasured_round_trips():
     assert params.gen.hide_remeasured is True
 
 
+def test_keep_all_runs_and_match_wafer_xy_settings():
+    params = SettingParams()
+    assert params.gen.keep_all_runs is False
+    assert params.gen.match_wafer_xy is False
+    dumped = params.model_dump(by_alias=True)
+    assert dumped["General"]["Keep All Runs"] is False
+    assert dumped["General"]["Match Wafer XY"] is False
+    params.gen.keep_all_runs = True
+    params.gen.match_wafer_xy = True
+    dumped2 = params.model_dump(by_alias=True)
+    assert dumped2["General"]["Keep All Runs"] is True
+    assert dumped2["General"]["Match Wafer XY"] is True
+
+
 def test_split_temperature_default_false():
     assert SettingParams().gen.split_temperature is False
 

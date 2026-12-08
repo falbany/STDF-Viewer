@@ -895,10 +895,20 @@ class stdfExporter(QtWidgets.QDialog):
         # fork(falbany): modern exporter toggle
         self.exportUI.ModernReport_cb.setChecked(getSetting().gen.modern_export)
         self.exportUI.ModernReport_cb.toggled.connect(self.onModernToggled)
-        # fork(falbany): hide re-measured / split temperature toggles
-        self.exportUI.HideRemeasured_cb.setChecked(getSetting().gen.hide_remeasured)
-        self.exportUI.HideRemeasured_cb.toggled.connect(self.onHideRemeasuredToggled)
-        self.exportUI.SplitTemperature_cb.setChecked(getSetting().gen.split_temperature)
+        # fork(falbany): tri-state DUT Selection mode (Default / Latest Only / Keep All R&R) + wafer (X, Y) match
+        gen_cfg = getSetting().gen
+        if gen_cfg.hide_remeasured:
+            self.exportUI.SupersedeLatest_rb.setChecked(True)
+        elif gen_cfg.keep_all_runs:
+            self.exportUI.SupersedeKeepAll_rb.setChecked(True)
+        else:
+            self.exportUI.SupersedeDefault_rb.setChecked(True)
+        self.exportUI.SupersedeDefault_rb.toggled.connect(self.onSupersedeModeChanged)
+        self.exportUI.SupersedeLatest_rb.toggled.connect(self.onSupersedeModeChanged)
+        self.exportUI.SupersedeKeepAll_rb.toggled.connect(self.onSupersedeModeChanged)
+        self.exportUI.MatchWaferXY_cb.setChecked(gen_cfg.match_wafer_xy)
+        self.exportUI.MatchWaferXY_cb.toggled.connect(self.onMatchWaferXYToggled)
+        self.exportUI.SplitTemperature_cb.setChecked(gen_cfg.split_temperature)
         self.exportUI.SplitTemperature_cb.toggled.connect(self.onSplitTemperatureToggled)
         # fork(falbany): Wafer Heat Map toggle (modern-only)
         self.exportUI.WaferHeatMap_cb.setChecked(getSetting().gen.wafer_heat_map)
@@ -924,9 +934,19 @@ class stdfExporter(QtWidgets.QDialog):
         dumpConfigFile()
         self._sync_option_checkboxes()  # fork(falbany): options live only under Modern Report
 
-    def onHideRemeasuredToggled(self, checked: bool):
-        # fork(falbany): persist hide re-measured toggle
-        getSetting().gen.hide_remeasured = checked
+    def onSupersedeModeChanged(self, checked: bool):
+        if not checked:
+            return
+        # fork(falbany): persist tri-state DUT Selection mode
+        gen_cfg = getSetting().gen
+        gen_cfg.hide_remeasured = self.exportUI.SupersedeLatest_rb.isChecked()
+        gen_cfg.keep_all_runs = self.exportUI.SupersedeKeepAll_rb.isChecked()
+        dumpConfigFile()
+        self._sync_option_checkboxes()
+
+    def onMatchWaferXYToggled(self, checked: bool):
+        # fork(falbany): persist wafer (X, Y) retest match toggle
+        getSetting().gen.match_wafer_xy = checked
         dumpConfigFile()
 
     def onSplitTemperatureToggled(self, checked: bool):
@@ -952,7 +972,14 @@ class stdfExporter(QtWidgets.QDialog):
     def _sync_option_checkboxes(self):
         # fork(falbany): these options are Modern-only — disabled with it
         enabled = self.exportUI.ModernReport_cb.isChecked()
-        self.exportUI.HideRemeasured_cb.setEnabled(enabled)
+        self.exportUI.dutModeLabel.setEnabled(enabled)
+        self.exportUI.SupersedeDefault_rb.setEnabled(enabled)
+        self.exportUI.SupersedeLatest_rb.setEnabled(enabled)
+        self.exportUI.SupersedeKeepAll_rb.setEnabled(enabled)
+        has_wafer = any(not item.startswith("-\t") for item in self.AllWaferItems)
+        self.exportUI.MatchWaferXY_cb.setEnabled(
+            enabled and self.exportUI.SupersedeLatest_rb.isChecked() and has_wafer
+        )
         self.exportUI.SplitTemperature_cb.setEnabled(enabled)
         self.exportUI.WaferHeatMap_cb.setEnabled(enabled)
         self.exportUI.TestCorrelation_cb.setEnabled(enabled)
@@ -1104,6 +1131,7 @@ class stdfExporter(QtWidgets.QDialog):
             col = siteNum % 8
             self.exportUI.gridLayout_site.addWidget(siteCB, row, col)
             self.site_cb_dict[siteNum] = siteCB
+        self._sync_option_checkboxes()
     
     
     def toggleSite(self, on=True):

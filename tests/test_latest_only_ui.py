@@ -23,6 +23,7 @@ from PyQt5 import QtCore, QtGui, QtSql, QtWidgets
 from deps.customizedQtClass import ColorSqlQueryModel, DutSortFilter
 from deps.DataInterface import DataInterface, apply_dut_exclusion
 from deps.SharedSrc import DUT_SUMMARY_QUERY, FAIL_DUT_COLOR, OVRD_DUT_COLOR, REC
+from deps.ui.stdfViewer_exportUI import Ui_exportUI
 from deps.ui.stdfViewer_MainWindows import Ui_MainWindow
 
 # Minimal schema subset matching deps/rust_stdf_helper/src/database/schema.rs.
@@ -715,6 +716,32 @@ class TestQtDutSelectionUiAndFilter:
         ):
             assert widget.toolTip()
         win.deleteLater()
+
+    def test_export_dialog_has_matching_tristate_selector_wafer_xy_and_tooltips(self, qapp):
+        del qapp
+        dlg = QtWidgets.QDialog()
+        ui = Ui_exportUI()
+        ui.setupUi(dlg)
+
+        assert ui.SupersedeDefault_rb.text() == "Default"
+        assert ui.SupersedeDefault_rb.isChecked() is True
+        assert ui.SupersedeLatest_rb.text() == "Latest Only"
+        assert ui.SupersedeLatest_rb.isChecked() is False
+        assert ui.SupersedeKeepAll_rb.text() == "Keep All (R&R)"
+        assert ui.SupersedeKeepAll_rb.isChecked() is False
+        assert ui.MatchWaferXY_cb.text() == "Match wafer dies by (X, Y)"
+        assert ui.MatchWaferXY_cb.isChecked() is False
+        assert ui.MatchWaferXY_cb.isEnabled() is False
+        assert ui.MatchWaferXY_cb.testAttribute(QtCore.Qt.WA_AlwaysShowToolTips) is True
+        for widget in (
+            ui.dutModeLabel,
+            ui.SupersedeDefault_rb,
+            ui.SupersedeLatest_rb,
+            ui.SupersedeKeepAll_rb,
+            ui.MatchWaferXY_cb,
+        ):
+            assert widget.toolTip()
+        dlg.deleteLater()
 
     def test_color_sql_query_model_decodes_superseded_rows_in_keep_all_mode(self, qapp, tmp_path):
         del qapp

@@ -41,7 +41,7 @@ import re
 import numpy as np
 
 from deps.exporter.contract import ReportHost
-from deps.exporter.dedup import compute_remeasure_stats
+from deps.exporter.dedup import compute_remeasure_stats, resolve_superseded_dut_info
 from deps.exporter.helpers import (
     DUT_CHUNK_CAP,
     cp_formula,
@@ -1211,15 +1211,20 @@ class TestStatisticsMixin(ReportHost):
         # re-measure filter (DUT Summary enhancements §7.2): the drop-set
         # is computed BEFORE rendering and stored (prune happens in place).
         # An empty set means "ran, nothing to drop".
-        if getSetting().gen.hide_remeasured:
+        gen_settings = getSetting().gen
+        if gen_settings.hide_remeasured:
             drops, remeasured_groups = compute_remeasure_stats(
                 summaryTable["dutInfo"],
                 self.selectedFiles,
                 fid_ranks=self._fid_ranks(),  # 2026-11-13: shared supersede ranks
+                match_wafer_xy=gen_settings.match_wafer_xy,
             )
         else:
             drops = set()
             remeasured_groups = 0
+            if gen_settings.keep_all_runs:
+                summaryTable = dict(summaryTable)
+                summaryTable["dutInfo"] = resolve_superseded_dut_info(summaryTable["dutInfo"])
         self._remeasure_drops = drops
         # fork(falbany): the distinct re-measured part-IDs (Report Overview
         # DUTs fact, 2026-11-27) ride the same walk
