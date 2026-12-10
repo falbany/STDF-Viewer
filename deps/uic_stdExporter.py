@@ -894,8 +894,16 @@ class progressDisplayer(QtWidgets.QDialog):
 
     def getTemperatureSelectionFromParent(self):
         """fork(falbany): issue #30 — GUI-thread fetch of the export
-        dialog's checked temperature groups (filter-only parity)."""
-        self.channel.dataListChannel = self.getSelectedTemperatures()
+        dialog's checked temperature groups (filter-only parity).
+
+        Regression fix: this handler lives on `progressDisplayer`, whose
+        `mainUI` is the main window — `getSelectedTemperatures` belongs to
+        the exporter dialog, so the fetch routes through the main window's
+        `getTemperatureSelectionForReport()` like every sibling handler
+        (an unguarded call crashed every Modern export with a DUT block:
+        AttributeError: 'progressDisplayer' object has no attribute
+        'getSelectedTemperatures')."""
+        self.channel.dataListChannel = self.mainUI.getTemperatureSelectionForReport()
         self.mutex.lock()   # wait the mutex to unlock once the thread paused
         self.condWait.wakeAll()
         self.mutex.unlock()
@@ -1114,15 +1122,18 @@ class stdfExporter(QtWidgets.QDialog):
         self.exportUI.ManualExclusions_cb.setEnabled(
             enabled and getattr(self, "_manualExclusionCount", 0) > 0
         )
-        self.exportUI.SplitTemperature_cb.setEnabled(enabled)
         self.exportUI.WaferHeatMap_cb.setEnabled(enabled)
         self.exportUI.TestCorrelation_cb.setEnabled(enabled)
         self.exportUI.Overview_cb.setEnabled(enabled)  # fork(falbany): Report Overview is Modern-only too
-        # fork(falbany) issue #30: Temperature Selection is Modern-only,
-        # like the other DUT-level filters
-        self.temperature_selection.setVisible(
-            enabled and bool(self.temp_cb_dict)
-        )
+        # fork(falbany) issue #30: the Temperature Selection group (per-temp
+        # checkboxes + the Split Temperature option) lives on the
+        # File/Head/Site page and is Modern-only like the other DUT-level
+        # filters — the whole group's visibility gates its content, so the
+        # per-widget SplitTemperature_cb setEnabled is gone
+        self.temperature_selection.setVisible(enabled)
+        # the group's visibility changes the File/Head/Site row's natural
+        # size — re-fit the scroll contents (issue #202 mechanics)
+        self.fitSitePageContents()
 
 
     def applyScreenBounds(self):
@@ -1151,15 +1162,16 @@ class stdfExporter(QtWidgets.QDialog):
 
     def fitSitePageContents(self):
         '''
-        Size the File/Head/Site page's scroll contents to the natural size of
-        its three group boxes. The page scroll area (not widget-resizable)
-        then scrolls whenever the page is smaller, instead of squeezing the
-        checkbox labels (issue #202).
+        Size the File/Head/Site page's scroll contents to the natural size
+        of its rows — the File/Head/Site group row plus the Temperature
+        Selection group below it. The page scroll area (not
+        widget-resizable) then scrolls whenever the page is smaller,
+        instead of squeezing the checkbox labels (issue #202).
         '''
         ui = self.exportUI
         # the natural sizes just changed (checkboxes, font): see refreshLayoutHints
         refreshLayoutHints(ui.siteScrollContents)
-        ui.siteScrollContents.resize(ui.horizontalLayout_HSselection.sizeHint())
+        ui.siteScrollContents.resize(ui.verticalLayout_siteScroll.sizeHint())
 
 
     def fitToContent(self):
@@ -1309,7 +1321,10 @@ class stdfExporter(QtWidgets.QDialog):
     
     def _buildTemperatureSelectionUI(self):
         """fork(falbany) issue #30: the Temperature Selection group box on
-        the File/Head/Site page, after the Site Selection group."""
+        the File/Head/Site page, after the Site Selection group — one
+        checkbox per resolved temperature group plus the Split Temperature
+        option (moved here from the first page's option list so every
+        temperature control lives in one place)."""
         ui = self.exportUI
         self.temperature_selection = QtWidgets.QGroupBox(ui.siteScrollContents)
         self.temperature_selection.setObjectName("temperature_selection")
@@ -1317,18 +1332,38 @@ class stdfExporter(QtWidgets.QDialog):
         font = QtGui.QFont()
         font.setPointSize(11)
         self.temperature_selection.setFont(font)
-        self.gridLayout_temp = QtWidgets.QGridLayout(self.temperature_selection)
+        verticalLayout_temp = QtWidgets.QVBoxLayout(self.temperature_selection)
+        verticalLayout_temp.setContentsMargins(10, 5, 10, 5)
+        verticalLayout_temp.setSpacing(4)
+        verticalLayout_temp.setObjectName("verticalLayout_temp")
+        self.gridLayout_temp = QtWidgets.QGridLayout()
         self.gridLayout_temp.setSizeConstraint(QtWidgets.QLayout.SetFixedSize)
         self.gridLayout_temp.setSpacing(20)
         self.gridLayout_temp.setObjectName("gridLayout_temp")
-        ui.horizontalLayout_HSselection.addWidget(self.temperature_selection, 0, QtCore.Qt.AlignTop)
+        verticalLayout_temp.addLayout(self.gridLayout_temp)
+        # fork(falbany): the Split Temperature checkbox (Test Statistics
+        # sheet splitting) — moved from the first page's option list into
+        # this group; same object name and setting wiring as before
+        self.exportUI.SplitTemperature_cb = QtWidgets.QCheckBox(self.temperature_selection)
+        self.exportUI.SplitTemperature_cb.setObjectName("SplitTemperature_cb")
+        self.exportUI.SplitTemperature_cb.setText(self.tr("Split Temperature"))
+        self.exportUI.SplitTemperature_cb.setToolTip(
+            self.tr("Split the Test Statistics into extra sheets, one per\n"
+                    "resolved temperature (T25°C, T85°C, …). Applies when\n"
+                    "several temperatures resolve; otherwise the report\n"
+                    "keeps a single sheet.")
+        )
+        self.exportUI.SplitTemperature_cb.setAttribute(QtCore.Qt.WA_AlwaysShowToolTips, True)
+        verticalLayout_temp.addWidget(self.exportUI.SplitTemperature_cb)
+        ui.verticalLayout_siteScroll.addWidget(self.temperature_selection, 0, QtCore.Qt.AlignTop)
         self.temperature_selection.hide()
 
     def seedTemperatureSelection(self):
         """Re-seed the temperature checkboxes from the main window's
-        current selection (issue #30, user ruling 8): hidden when the
-        split is inactive (≤ 1 group), all groups checked by default with
-        the viewer's unchecked groups unchecked."""
+        current selection (issue #30, user ruling 8): all groups checked by
+        default with the viewer's unchecked groups unchecked; no groups
+        resolved leaves an empty grid above the Split Temperature option
+        (the group box itself stays — it hosts that option now)."""
         for cb in self.temp_cb_dict.values():
             self.gridLayout_temp.removeWidget(cb)
             cb.deleteLater()
@@ -1340,9 +1375,6 @@ class stdfExporter(QtWidgets.QDialog):
         if di is not None and di.hasTemperatureSplit():
             groups = di.getTemperatureGroups()
             viewer_checked = self.mainUI.getCheckedTemperatures()
-        if not groups:
-            self.temperature_selection.hide()
-            return
         checked_set = set(viewer_checked) if viewer_checked is not None else set(groups)
         for index, temp in enumerate(groups):
             cb = QtWidgets.QCheckBox(self.temperature_selection)
@@ -1352,7 +1384,8 @@ class stdfExporter(QtWidgets.QDialog):
             col = index % self.FILE_CB_PER_ROW
             self.gridLayout_temp.addWidget(cb, row, col)
             self.temp_cb_dict[temp] = cb
-        self.temperature_selection.setVisible(getSetting().gen.modern_export)
+        # the group's visibility is Modern-only (_sync_option_checkboxes);
+        # here only the row of checkboxes comes and goes
         self.fitSitePageContents()
 
     def getSelectedTemperatures(self) -> list | None:
