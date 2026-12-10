@@ -13,7 +13,7 @@ from PyQt5 import QtCore, QtGui, QtWidgets
 class Ui_exportUI(object):
     def setupUi(self, exportUI):
         exportUI.setObjectName("exportUI")
-        exportUI.resize(644, 376)
+        exportUI.resize(644, 436)  # fork(falbany): +2 rows for the issue #210 result filter + manual exclusions
         exportUI.setStyleSheet("")
         self.verticalLayout_7 = QtWidgets.QVBoxLayout(exportUI)
         self.verticalLayout_7.setObjectName("verticalLayout_7")
@@ -171,6 +171,53 @@ class Ui_exportUI(object):
         spacerItem_waferXY = QtWidgets.QSpacerItem(20, 20, QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Minimum)
         self.horizontalLayout_waferXY.addItem(spacerItem_waferXY)
         self.verticalLayout_2.addLayout(self.horizontalLayout_waferXY)
+        # fork(falbany): issue #210 result filter row (All / Pass Only / Fail Only + Exclude Aborted)
+        self.horizontalLayout_dutResult = QtWidgets.QHBoxLayout()
+        self.horizontalLayout_dutResult.setContentsMargins(16, 2, 0, 0)
+        self.horizontalLayout_dutResult.setSpacing(12)
+        self.horizontalLayout_dutResult.setObjectName("horizontalLayout_dutResult")
+        self.dutResultLabel = QtWidgets.QLabel(self.contentPage)
+        self.dutResultLabel.setObjectName("dutResultLabel")
+        self.horizontalLayout_dutResult.addWidget(self.dutResultLabel)
+        # explicit button group assigned BEFORE any setChecked(), so the
+        # result radios keep their own exclusivity (same lesson as the
+        # DUT Selection tab: a later group join would uncheck Default)
+        self.resultModeGroup = QtWidgets.QButtonGroup(self.contentPage)
+        self.resultModeGroup.setObjectName("resultModeGroup")
+        self.ResultAll_rb = QtWidgets.QRadioButton(self.contentPage)
+        self.ResultAll_rb.setObjectName("ResultAll_rb")
+        self.resultModeGroup.addButton(self.ResultAll_rb)
+        self.ResultPass_rb = QtWidgets.QRadioButton(self.contentPage)
+        self.ResultPass_rb.setObjectName("ResultPass_rb")
+        self.resultModeGroup.addButton(self.ResultPass_rb)
+        self.ResultFail_rb = QtWidgets.QRadioButton(self.contentPage)
+        self.ResultFail_rb.setObjectName("ResultFail_rb")
+        self.resultModeGroup.addButton(self.ResultFail_rb)
+        self.ResultAll_rb.setChecked(True)
+        self.horizontalLayout_dutResult.addWidget(self.ResultAll_rb)
+        self.horizontalLayout_dutResult.addWidget(self.ResultPass_rb)
+        self.horizontalLayout_dutResult.addWidget(self.ResultFail_rb)
+        self.ExcludeAborted_cb = QtWidgets.QCheckBox(self.contentPage)
+        self.ExcludeAborted_cb.setChecked(False)
+        self.ExcludeAborted_cb.setAttribute(QtCore.Qt.WA_AlwaysShowToolTips, True)
+        self.ExcludeAborted_cb.setObjectName("ExcludeAborted_cb")
+        self.horizontalLayout_dutResult.addWidget(self.ExcludeAborted_cb)
+        spacerItem_dutResult = QtWidgets.QSpacerItem(20, 20, QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Minimum)
+        self.horizontalLayout_dutResult.addItem(spacerItem_dutResult)
+        self.verticalLayout_2.addLayout(self.horizontalLayout_dutResult)
+        # fork(falbany): issue #210 apply the live manually-excluded DUT set
+        self.horizontalLayout_manualExcl = QtWidgets.QHBoxLayout()
+        self.horizontalLayout_manualExcl.setContentsMargins(32, 0, 0, 2)
+        self.horizontalLayout_manualExcl.setSpacing(0)
+        self.horizontalLayout_manualExcl.setObjectName("horizontalLayout_manualExcl")
+        self.ManualExclusions_cb = QtWidgets.QCheckBox(self.contentPage)
+        self.ManualExclusions_cb.setChecked(True)
+        self.ManualExclusions_cb.setAttribute(QtCore.Qt.WA_AlwaysShowToolTips, True)
+        self.ManualExclusions_cb.setObjectName("ManualExclusions_cb")
+        self.horizontalLayout_manualExcl.addWidget(self.ManualExclusions_cb)
+        spacerItem_manualExcl = QtWidgets.QSpacerItem(20, 20, QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Minimum)
+        self.horizontalLayout_manualExcl.addItem(spacerItem_manualExcl)
+        self.verticalLayout_2.addLayout(self.horizontalLayout_manualExcl)
         self.SplitTemperature_cb = QtWidgets.QCheckBox(self.contentPage)  # fork(falbany): split DUT Summary by temperature
         self.SplitTemperature_cb.setObjectName("SplitTemperature_cb")
         self.verticalLayout_2.addWidget(self.SplitTemperature_cb)
@@ -508,6 +555,55 @@ class Ui_exportUI(object):
                 "In Latest Only mode, match wafer dies by (WAFER_ID, X, Y) instead of (WAFER_ID, PART_ID).\n"
                 "Use this for partial wafer retests where the prober resets PART_ID numbering or leaves PART_ID blank.\n"
                 "Non-wafer DUTs without (X, Y) coordinates still match by PART_ID.",
+            )
+        )
+        self.dutResultLabel.setText(_translate("exportUI", "DUT Result:"))
+        self.dutResultLabel.setToolTip(
+            _translate(
+                "exportUI",
+                "Control which DUT results the exported Modern report keeps,\n"
+                "independently of the main window's DUT Selection tab",
+            )
+        )
+        self.ResultAll_rb.setText(_translate("exportUI", "All"))
+        self.ResultAll_rb.setToolTip(
+            _translate(
+                "exportUI",
+                "Show every DUT in the report regardless of its Pass/Fail result (default behavior).",
+            )
+        )
+        self.ResultPass_rb.setText(_translate("exportUI", "Pass Only"))
+        self.ResultPass_rb.setToolTip(
+            _translate(
+                "exportUI",
+                "Keep only DUTs that passed all tests in every sheet of the report.\n"
+                "Prevents catastrophic open/short fails from stretching the Trend / Histogram\n"
+                "Y-axis ranges and from skewing Cpk, St. Dev. and capability statistics.",
+            )
+        )
+        self.ResultFail_rb.setText(_translate("exportUI", "Fail Only"))
+        self.ResultFail_rb.setToolTip(
+            _translate(
+                "exportUI",
+                "Keep only DUTs that failed all tests in every sheet of the report.\n"
+                "Isolates the failing population for bin / die-coordinate analysis.",
+            )
+        )
+        self.ExcludeAborted_cb.setText(_translate("exportUI", "Exclude Aborted"))
+        self.ExcludeAborted_cb.setToolTip(
+            _translate(
+                "exportUI",
+                "Hide incomplete runs from the report: DUTs flagged with an abnormal end of testing\n"
+                "(PRR.PART_FLG bit 2) and DUTs with an Unknown / invalid pass-fail flag.",
+            )
+        )
+        self.ManualExclusions_cb.setText(_translate("exportUI", "Apply manual DUT exclusions"))
+        self.ManualExclusions_cb.setToolTip(
+            _translate(
+                "exportUI",
+                "Also exclude the DUTs removed in the main window with the\n"
+                "\"Exclude selected DUT(s)\" context menus (DUT Summary, Trend, Histogram, Wafer Map).\n"
+                "The count of currently excluded DUTs shows in the label.",
             )
         )
         self.SplitTemperature_cb.setText(_translate("exportUI", "Split Temperature"))  # fork(falbany): split DUT Summary by temperature

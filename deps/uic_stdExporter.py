@@ -194,6 +194,10 @@ class signals(QtCore.QObject):
     # fork(falbany): supersede ordering — File_Info timestamps + SubFid counts
     retrieveFileDatesSignal = Signal(list)
 
+    # fork(falbany): issue #210 — the live manually-excluded DUT set for
+    # the export (fid list -> {fid: {dutIndex}})
+    retrieveManualExclusionsSignal = Signal(list)
+
 
 class reportGenerator(QtCore.QObject):
     def __init__(self, signals:signals, mutex:QtCore.QMutex, conditionWait:QtCore.QWaitCondition, reportInfo:tuple, channel:dataChannel):
@@ -227,6 +231,8 @@ class reportGenerator(QtCore.QObject):
         # fetch path) — bound alongside the supersede-ordering signal
         self.retrieveDutInfoSignal = signals.retrieveDutInfoSignal
         self.retrieveFileDatesSignal = signals.retrieveFileDatesSignal
+        # fork(falbany): issue #210 manual-exclusion fetch
+        self.retrieveManualExclusionsSignal = signals.retrieveManualExclusionsSignal
         
     
     def waitForImage(self, testTuple: tuple, head: int, sites: list[int], fids: list[int], chartType: tab) -> io.BytesIO:
@@ -280,6 +286,16 @@ class reportGenerator(QtCore.QObject):
         # timestamps (merge mode ranks by fid, open mode by timestamps)
         self.mutex.lock()
         self.retrieveFileDatesSignal.emit(fids)
+        self.condWait.wait(self.mutex)
+        self.mutex.unlock()
+        return self.channel.dataListChannel
+
+
+    def waitForManualExclusions(self, fids: list[int]) -> dict:
+        """fork(falbany): issue #210 — the live manually-excluded DUT set
+        restricted to the export selection, fetched from the GUI thread."""
+        self.mutex.lock()
+        self.retrieveManualExclusionsSignal.emit(fids)
         self.condWait.wait(self.mutex)
         self.mutex.unlock()
         return self.channel.dataListChannel
@@ -713,6 +729,7 @@ class progressDisplayer(QtWidgets.QDialog):
         self.signals.retrieveDutSummarySignal.connect(self.getDutSummaryFromParent)
         self.signals.retrieveDutInfoSignal.connect(self.getDutInfoFromParent)  # fork(falbany): re-measure filter
         self.signals.retrieveFileDatesSignal.connect(self.getFileDatesFromParent)  # fork(falbany): supersede ordering
+        self.signals.retrieveManualExclusionsSignal.connect(self.getManualExclusionsFromParent)  # fork(falbany): issue #210 manual exclusions
         
         
     # fork(falbany): pluggable report generator
@@ -846,7 +863,15 @@ class progressDisplayer(QtWidgets.QDialog):
         self.mutex.lock()   # wait the mutex to unlock once the thread paused
         self.condWait.wakeAll()
         self.mutex.unlock()
-        
+
+
+    def getManualExclusionsFromParent(self, fids: list):
+        """fork(falbany): issue #210 — GUI-thread fetch of the manual set."""
+        self.channel.dataListChannel = self.mainUI.getManualExclusionsForReport(fids)
+        self.mutex.lock()   # wait the mutex to unlock once the thread paused
+        self.condWait.wakeAll()
+        self.mutex.unlock()
+
 
 
 class stdfExporter(QtWidgets.QDialog):
@@ -908,6 +933,7 @@ class stdfExporter(QtWidgets.QDialog):
         self.exportUI.SupersedeKeepAll_rb.toggled.connect(self.onSupersedeModeChanged)
         self.exportUI.MatchWaferXY_cb.setChecked(gen_cfg.match_wafer_xy)
         self.exportUI.MatchWaferXY_cb.toggled.connect(self.onMatchWaferXYToggled)
+        self._init_result_filter_controls(gen_cfg)  # fork(falbany): issue #210
         self.exportUI.SplitTemperature_cb.setChecked(gen_cfg.split_temperature)
         self.exportUI.SplitTemperature_cb.toggled.connect(self.onSplitTemperatureToggled)
         # fork(falbany): Wafer Heat Map toggle (modern-only)
@@ -928,6 +954,31 @@ class stdfExporter(QtWidgets.QDialog):
         self.exportUI.Correlation_cb.setHidden(True)
         
                 
+    def _init_result_filter_controls(self, gen_cfg):
+        """fork(falbany): issue #210 — bind the DUT Result filter row (All /
+        Pass Only / Fail Only + Exclude Aborted) and the live manual-exclusion
+        toggle to their persisted settings."""
+        if gen_cfg.result_filter == "pass_only":
+            self.exportUI.ResultPass_rb.setChecked(True)
+        elif gen_cfg.result_filter == "fail_only":
+            self.exportUI.ResultFail_rb.setChecked(True)
+        else:
+            self.exportUI.ResultAll_rb.setChecked(True)
+        self.exportUI.ResultAll_rb.toggled.connect(self.onResultModeChanged)
+        self.exportUI.ResultPass_rb.toggled.connect(self.onResultModeChanged)
+        self.exportUI.ResultFail_rb.toggled.connect(self.onResultModeChanged)
+        self.exportUI.ExcludeAborted_cb.setChecked(gen_cfg.exclude_aborted)
+        self.exportUI.ExcludeAborted_cb.toggled.connect(self.onExcludeAbortedToggled)
+        self._manualExclusionCount = 0
+        if self.mainUI.data_interface is not None:
+            manual = self.mainUI.data_interface.getManualDutExclusions()
+            self._manualExclusionCount = sum(len(duts) for duts in manual.values())
+        self.exportUI.ManualExclusions_cb.setText(
+            self.tr("Apply manual DUT exclusions (%d)") % self._manualExclusionCount
+        )
+        self.exportUI.ManualExclusions_cb.setChecked(gen_cfg.export_manual_exclusions)
+        self.exportUI.ManualExclusions_cb.toggled.connect(self.onManualExclusionsToggled)
+
     def onModernToggled(self, checked: bool):
         # fork(falbany): persist modern exporter toggle
         getSetting().gen.modern_export = checked
@@ -947,6 +998,28 @@ class stdfExporter(QtWidgets.QDialog):
     def onMatchWaferXYToggled(self, checked: bool):
         # fork(falbany): persist wafer (X, Y) retest match toggle
         getSetting().gen.match_wafer_xy = checked
+        dumpConfigFile()
+
+    def onResultModeChanged(self, checked: bool):
+        """Persist the issue #210 result filter radio selection."""
+        if not checked:
+            return
+        if self.exportUI.ResultPass_rb.isChecked():
+            getSetting().gen.result_filter = "pass_only"
+        elif self.exportUI.ResultFail_rb.isChecked():
+            getSetting().gen.result_filter = "fail_only"
+        else:
+            getSetting().gen.result_filter = "all"
+        dumpConfigFile()
+
+    def onExcludeAbortedToggled(self, checked: bool):
+        """Persist the issue #210 Exclude Aborted toggle."""
+        getSetting().gen.exclude_aborted = checked
+        dumpConfigFile()
+
+    def onManualExclusionsToggled(self, checked: bool):
+        """Persist the issue #210 manual-exclusion toggle."""
+        getSetting().gen.export_manual_exclusions = checked
         dumpConfigFile()
 
     def onSplitTemperatureToggled(self, checked: bool):
@@ -979,6 +1052,16 @@ class stdfExporter(QtWidgets.QDialog):
         has_wafer = any(not item.startswith("-\t") for item in self.AllWaferItems)
         self.exportUI.MatchWaferXY_cb.setEnabled(
             enabled and self.exportUI.SupersedeLatest_rb.isChecked() and has_wafer
+        )
+        # fork(falbany): issue #210 controls — result filter is Modern-only;
+        # the manual-exclusion checkbox additionally needs excluded DUTs
+        self.exportUI.dutResultLabel.setEnabled(enabled)
+        self.exportUI.ResultAll_rb.setEnabled(enabled)
+        self.exportUI.ResultPass_rb.setEnabled(enabled)
+        self.exportUI.ResultFail_rb.setEnabled(enabled)
+        self.exportUI.ExcludeAborted_cb.setEnabled(enabled)
+        self.exportUI.ManualExclusions_cb.setEnabled(
+            enabled and getattr(self, "_manualExclusionCount", 0) > 0
         )
         self.exportUI.SplitTemperature_cb.setEnabled(enabled)
         self.exportUI.WaferHeatMap_cb.setEnabled(enabled)

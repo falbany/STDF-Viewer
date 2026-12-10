@@ -297,6 +297,10 @@ def build_overview_spec(  # pylint: disable=too-many-arguments,too-many-locals,t
     tr,
     keep_all_runs: bool = False,
     match_wafer_xy: bool = False,
+    result_filter: str = "all",
+    exclude_aborted: bool = False,
+    manual_exclusions: bool = False,
+    excluded_count: "int | None" = None,
 ) -> dict:
     """The full overview spec at close time — pure, every input already in
     the generator's hands. Returns ``{"title", "facts", "sheets", "notes"}``:
@@ -346,6 +350,10 @@ def build_overview_spec(  # pylint: disable=too-many-arguments,too-many-locals,t
         )
     else:
         duts_value = f"{_format_count(dut_count)} tested"
+    # fork(falbany): issue #210 — DUTs dropped by the result filter and the
+    # manual exclusions surface in the DUTs fact too
+    if dut_count is not None and excluded_count:
+        duts_value += f" · {_format_count(excluded_count)} excluded"
     heads_value = (
         f"{len(heads)} head{'' if len(heads) == 1 else 's'} · "
         f"{len(sites)} site{'' if len(sites) == 1 else 's'}"
@@ -364,6 +372,15 @@ def build_overview_spec(  # pylint: disable=too-many-arguments,too-many-locals,t
             filters.append(tr("Re-measure filter ON (keep latest)"))
     elif keep_all_runs:
         filters.append(tr("Keep All runs ON (R&R)"))
+    # fork(falbany): issue #210 filter badges
+    if result_filter == "pass_only":
+        filters.append(tr("Result filter: Pass Only"))
+    elif result_filter == "fail_only":
+        filters.append(tr("Result filter: Fail Only"))
+    if exclude_aborted:
+        filters.append(tr("Exclude Aborted ON"))
+    if manual_exclusions:
+        filters.append(tr("Manual DUT exclusions ON"))
     if split_temperature:
         filters.append(tr("Temperature split ON"))
     facts_rows = [

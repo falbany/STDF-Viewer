@@ -24,7 +24,13 @@ the wafer merge (see the 2026-11-13 wafer-merge design).
 
 import re
 
-from deps.dut_supersede import normalize_stdf_timestamp, resolve_superseded_flag_text
+from deps.dut_supersede import (
+    ResultMode,
+    build_dut_records,
+    compute_result_exclusions,
+    normalize_stdf_timestamp,
+    resolve_superseded_flag_text,
+)
 
 # The loader's supersede mark, as rendered by the SQL CASE into the DUT
 # Flag text of the full dutInfo fetch.
@@ -222,3 +228,43 @@ def compute_remeasure_drops(
     return compute_remeasure_stats(
         dutInfo, selected_fids, fid_ranks, match_wafer_xy=match_wafer_xy
     )[0]
+
+
+def compute_result_drop_pairs(
+    dutInfo: dict,
+    selected_fids: list[int],
+    result_mode: "ResultMode | str" = ResultMode.ALL,
+    exclude_aborted: bool = False,
+    include_superseded: bool = False,
+) -> "set[tuple[int, int]]":
+    """`(fid, dutIndex)` pairs the issue #210 result filter drops, over the
+    export selection.
+
+    `dutInfo` is the classic DUT-block fetch `{fid: {dutIndex: info}}`.
+    Reuses the DUT Selection tab's engine: the 11-slot rows are parsed into
+    `DutRecord`s and `compute_result_exclusions` classifies them —
+    `result_mode` PASS_ONLY / FAIL_ONLY keeps only matching DUTs, and
+    `exclude_aborted` additionally drops `PRR.PART_FLG` bit 2 (abnormal end)
+    and Unknown-status DUTs. With `include_superseded` (Keep All R&R) the
+    classification uses each run's decoded raw status; otherwise a
+    superseded row is dropped by any non-ALL mode. `result_mode` accepts a
+    plain string so the generator can hand in the persisted setting.
+    """
+    if result_mode == ResultMode.ALL and not exclude_aborted:
+        return set()
+    records_by_fid = build_dut_records(dutInfo)
+    excl = compute_result_exclusions(
+        records_by_fid,
+        selected_fids,
+        ResultMode(result_mode),
+        exclude_aborted=exclude_aborted,
+        include_superseded=include_superseded,
+    )
+    return pairs_from_map(excl)
+
+
+def pairs_from_map(excl_map: "dict | None") -> "set[tuple[int, int]]":
+    """Flatten a `{fid: {dutIndex}}` exclusion map into `(fid, dutIndex)` pairs."""
+    if not excl_map:
+        return set()
+    return {(fid, dut) for fid, duts in excl_map.items() for dut in duts}

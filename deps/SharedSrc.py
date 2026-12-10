@@ -114,6 +114,9 @@ class GeneralConfig(BaseModel):
     hide_remeasured: bool = Field(False, alias="Hide Remeasured")  # fork(falbany): hide re-measured DUTs toggle (Latest Only)
     keep_all_runs: bool = Field(False, alias="Keep All Runs")  # fork(falbany): Keep All (R&R) exporter mode
     match_wafer_xy: bool = Field(False, alias="Match Wafer XY")  # fork(falbany): match wafer dies by (WAFER_ID, X, Y)
+    result_filter: str = Field("all", alias="DUT Result Filter")  # fork(falbany): issue #210 exporter result filter — "all" | "pass_only" | "fail_only"
+    exclude_aborted: bool = Field(False, alias="Exclude Aborted")  # fork(falbany): issue #210 drop abnormal-end / Unknown DUTs in exports
+    export_manual_exclusions: bool = Field(True, alias="Export Manual Exclusions")  # fork(falbany): issue #210 apply the live manually-excluded DUT set to exports
     split_temperature: bool = Field(False, alias="Split Temperature")  # fork(falbany): split Test Summary by temperature
     wafer_heat_map: bool = Field(True, alias="Wafer Heat Map")  # fork(falbany): Wafer Heat Map sheet toggle (modern-only)
     test_correlation: bool = Field(False, alias="Test Correlation")  # fork(falbany): Test Correlation Map sheet toggle (modern-only)

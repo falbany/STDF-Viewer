@@ -146,6 +146,10 @@ class ModernReportGenerator(  # pylint: disable=too-many-ancestors,too-many-inst
         # from construction on)
         self._bin_banner = ""
         self._remeasure_drops: set | None = None
+        # fork(falbany): issue #210 — result-filter + manual-exclusion drop
+        # counts for the Report Overview (0 until _prepare_dut_context runs)
+        self._dut210_drop_count: int = 0
+        self._dut210_manual_count: int = 0
         self._fid_ranks_cache: dict | None = None
         self._wafer_fetched: list = []
         self._dut_sheet_block: list = []
@@ -194,6 +198,9 @@ class ModernReportGenerator(  # pylint: disable=too-many-ancestors,too-many-inst
         # re-measure filter hand-off (§7.2): None until
         # _prepare_dut_context stores its drop-set
         self._remeasure_drops: set | None = None
+        # fork(falbany): issue #210 result-filter + manual-exclusion drops
+        self._dut210_drop_count: int = 0
+        self._dut210_manual_count: int = 0
         # supersede rank map (2026-11-13 wafer merge): None until the
         # first _fid_ranks() call — ONE waitForFileDates round-trip per
         # export, shared by the Test Summary dedup and the wafer merge
@@ -414,6 +421,15 @@ class ModernReportGenerator(  # pylint: disable=too-many-ancestors,too-many-inst
                         hide_remeasured=getSetting().gen.hide_remeasured,
                         keep_all_runs=getSetting().gen.keep_all_runs,
                         match_wafer_xy=getSetting().gen.match_wafer_xy,
+                        # fork(falbany): issue #210 filters for the Filters row
+                        result_filter=getSetting().gen.result_filter,
+                        exclude_aborted=getSetting().gen.exclude_aborted,
+                        manual_exclusions=(
+                            getSetting().gen.modern_export
+                            and getSetting().gen.export_manual_exclusions
+                            and self._dut210_manual_count > 0
+                        ),
+                        excluded_count=self._dut210_drop_count or None,
                         split_temperature=getSetting().gen.split_temperature,
                         wafer_heat_selected=(
                             ReportSelection.WaferHeatMap in self.selectedContents

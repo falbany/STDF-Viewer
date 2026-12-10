@@ -10,7 +10,9 @@ from deps.exporter.dedup import (
     compute_fid_ranks,
     compute_remeasure_drops,
     compute_remeasure_stats,
+    compute_result_drop_pairs,
     file_dates_from_rows,
+    pairs_from_map,
     resolve_superseded_dut_info,
 )
 
@@ -365,3 +367,82 @@ class TestWaferXYAndKeepAllHelpers:
         assert drops == {(1, 0)}
         assert groups == 0
 
+
+
+class TestResultDropPairs:
+    """Issue #210: the result-filter + manual-exclusion drop-sets."""
+
+    def test_pass_only_drops_failed_and_unknown(self):
+        info = dut_info(
+            [
+                (1, 0, "SN-P", "Passed - 0x00"),
+                (1, 1, "SN-F", "Failed - 0x08"),
+                (1, 2, "SN-U", "Unknown - 0x10"),
+            ]
+        )
+        assert compute_result_drop_pairs(info, [1], result_mode="pass_only") == {
+            (1, 1),
+            (1, 2),
+        }
+
+    def test_fail_only_keeps_aborted_fail_until_abort_flag(self):
+        info = dut_info(
+            [
+                (1, 0, "SN-P", "Passed - 0x00"),
+                (1, 1, "SN-F", "Failed - 0x08"),
+                (1, 2, "SN-A", "Failed - 0x0C"),  # aborted (bit 2) but failed
+            ]
+        )
+        assert compute_result_drop_pairs(info, [1], result_mode="fail_only") == {(1, 0)}
+        assert compute_result_drop_pairs(
+            info, [1], result_mode="fail_only", exclude_aborted=True
+        ) == {(1, 0), (1, 2)}
+
+    def test_exclude_aborted_alone_drops_bit2_and_unknown(self):
+        info = dut_info(
+            [
+                (1, 0, "SN-P", "Passed - 0x00"),
+                (1, 1, "SN-A", "Passed - 0x04"),  # abnormal end on a pass
+                (1, 2, "SN-U", "Unknown - 0x00"),
+            ]
+        )
+        assert compute_result_drop_pairs(info, [1], exclude_aborted=True) == {
+            (1, 1),
+            (1, 2),
+        }
+
+    def test_all_without_abort_is_empty(self):
+        info = dut_info([(1, 0, "SN-F", "Failed - 0x08")])
+        assert compute_result_drop_pairs(info, [1]) == set()
+        assert compute_result_drop_pairs(info, [1], result_mode="all") == set()
+
+    def test_keep_all_classifies_superseded_runs_by_raw_status(self):
+        info = dut_info(
+            [
+                (1, 0, "SN1", "Superseded - 0x08"),  # raw Failed
+                (1, 1, "SN1", "Passed - 0x00"),
+            ]
+        )
+        # without Keep All, the superseded run drops in every non-ALL mode
+        assert compute_result_drop_pairs(info, [1], result_mode="pass_only") == {(1, 0)}
+        # with Keep All the true raw status decides: the failed run drops
+        assert compute_result_drop_pairs(
+            info, [1], result_mode="pass_only", include_superseded=True
+        ) == {(1, 0)}
+        assert compute_result_drop_pairs(
+            info, [1], result_mode="fail_only", include_superseded=True
+        ) == {(1, 1)}
+
+    def test_unselected_fids_neither_drop_nor_suppress(self):
+        info = dut_info(
+            [
+                (1, 0, "SN-F", "Failed - 0x08"),
+                (2, 0, "SN-G", "Failed - 0x08"),
+            ]
+        )
+        assert compute_result_drop_pairs(info, [2], result_mode="pass_only") == {(2, 0)}
+
+    def test_pairs_from_map_flattens(self):
+        assert pairs_from_map({1: {5, 6}, 3: {2}}) == {(1, 5), (1, 6), (3, 2)}
+        assert pairs_from_map(None) == set()
+        assert pairs_from_map({}) == set()

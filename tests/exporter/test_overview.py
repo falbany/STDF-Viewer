@@ -476,6 +476,46 @@ class TestBuildOverviewSpec:
         )
         assert dict(spec_rr["facts"])["Filters"] == "Keep All runs ON (R&R)"
 
+    def test_filters_row_reflects_issue210_filters(self, tr):
+        # fork(falbany): issue #210 — result filter / abort / manual badges
+        spec = build_overview_spec(
+            **{
+                **spec_kwargs(hide_remeasured=False, split_temperature=False),
+                "result_filter": "pass_only",
+                "exclude_aborted": True,
+                "manual_exclusions": True,
+                "tr": tr,
+            }
+        )
+        assert dict(spec["facts"])["Filters"] == (
+            "Result filter: Pass Only · Exclude Aborted ON · Manual DUT exclusions ON"
+        )
+
+        spec_fail = build_overview_spec(
+            **{
+                **spec_kwargs(hide_remeasured=False, split_temperature=False),
+                "result_filter": "fail_only",
+                "tr": tr,
+            }
+        )
+        assert dict(spec_fail["facts"])["Filters"] == "Result filter: Fail Only"
+
+    def test_duts_fact_counts_issue210_exclusions(self, tr):
+        spec = build_overview_spec(
+            **{
+                **spec_kwargs(hide_remeasured=False, split_temperature=False),
+                "excluded_count": 4,
+                "tr": tr,
+            }
+        )
+        assert dict(spec["facts"])["DUTs"] == "18,432 tested · 4 excluded"
+
+        # without the filters nothing is appended
+        spec_plain = build_overview_spec(
+            **{**spec_kwargs(hide_remeasured=False, split_temperature=False), "tr": tr}
+        )
+        assert dict(spec_plain["facts"])["DUTs"] == "18,432 tested"
+
     def test_spec_without_dut_context(self, tr):
         wss = make_book(
             ["Report Overview", "File Info", "Test Statistics", "DUT Summary"]
