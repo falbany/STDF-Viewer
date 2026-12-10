@@ -38,9 +38,10 @@ from .SharedSrc import *
 from .exporter.dedup import compute_fid_ranks
 
 # pyqt5
-from PyQt5 import QtCore, QtWidgets
+from PyQt5 import QtCore, QtWidgets, QtGui
 from PyQt5.QtWidgets import QAbstractItemView, QFileDialog, QMessageBox
 from PyQt5.QtCore import pyqtSignal as Signal, pyqtSlot as Slot, QTranslator
+from .temperature import format_temperature_group, temperature_sort_key  # fork(falbany) issue #30
 
 # pyside2
 # from PySide2 import QtCore, QtWidgets
@@ -198,6 +199,10 @@ class signals(QtCore.QObject):
     # the export (fid list -> {fid: {dutIndex}})
     retrieveManualExclusionsSignal = Signal(list)
 
+    # fork(falbany): issue #30 — the export dialog's checked temperature
+    # groups (list of float | None; None marks the unresolved `T?` group)
+    retrieveTemperatureSelectionSignal = Signal()
+
 
 class reportGenerator(QtCore.QObject):
     def __init__(self, signals:signals, mutex:QtCore.QMutex, conditionWait:QtCore.QWaitCondition, reportInfo:tuple, channel:dataChannel):
@@ -233,6 +238,8 @@ class reportGenerator(QtCore.QObject):
         self.retrieveFileDatesSignal = signals.retrieveFileDatesSignal
         # fork(falbany): issue #210 manual-exclusion fetch
         self.retrieveManualExclusionsSignal = signals.retrieveManualExclusionsSignal
+        # fork(falbany): issue #30 temperature-selection fetch
+        self.retrieveTemperatureSelectionSignal = signals.retrieveTemperatureSelectionSignal
         
     
     def waitForImage(self, testTuple: tuple, head: int, sites: list[int], fids: list[int], chartType: tab) -> io.BytesIO:
@@ -296,6 +303,17 @@ class reportGenerator(QtCore.QObject):
         restricted to the export selection, fetched from the GUI thread."""
         self.mutex.lock()
         self.retrieveManualExclusionsSignal.emit(fids)
+        self.condWait.wait(self.mutex)
+        self.mutex.unlock()
+        return self.channel.dataListChannel
+
+
+    def waitForTemperatureSelection(self) -> list:
+        """fork(falbany): issue #30 — the export dialog's checked
+        temperature groups (list of float | None) or None when the
+        selection is inactive, fetched from the GUI thread."""
+        self.mutex.lock()
+        self.retrieveTemperatureSelectionSignal.emit()
         self.condWait.wait(self.mutex)
         self.mutex.unlock()
         return self.channel.dataListChannel
@@ -730,6 +748,7 @@ class progressDisplayer(QtWidgets.QDialog):
         self.signals.retrieveDutInfoSignal.connect(self.getDutInfoFromParent)  # fork(falbany): re-measure filter
         self.signals.retrieveFileDatesSignal.connect(self.getFileDatesFromParent)  # fork(falbany): supersede ordering
         self.signals.retrieveManualExclusionsSignal.connect(self.getManualExclusionsFromParent)  # fork(falbany): issue #210 manual exclusions
+        self.signals.retrieveTemperatureSelectionSignal.connect(self.getTemperatureSelectionFromParent)  # fork(falbany): issue #30 filter-only parity
         
         
     # fork(falbany): pluggable report generator
@@ -873,6 +892,15 @@ class progressDisplayer(QtWidgets.QDialog):
         self.mutex.unlock()
 
 
+    def getTemperatureSelectionFromParent(self):
+        """fork(falbany): issue #30 — GUI-thread fetch of the export
+        dialog's checked temperature groups (filter-only parity)."""
+        self.channel.dataListChannel = self.getSelectedTemperatures()
+        self.mutex.lock()   # wait the mutex to unlock once the thread paused
+        self.condWait.wakeAll()
+        self.mutex.unlock()
+
+
 
 def refreshLayoutHints(widget: QtWidgets.QWidget):
     '''
@@ -890,11 +918,16 @@ class stdfExporter(QtWidgets.QDialog):
     # file checkboxes per row: same layout as the main window's File
     # Selection (MyWindow.CHECKBOX_PER_ROW)
     FILE_CB_PER_ROW = 4
-    
+
     def __init__(self, parent = None):
         super().__init__(parent)
         self.exportUI = Ui_exportUI()
         self.exportUI.setupUi(self)
+        # fork(falbany) issue #30: Temperature Selection group box on the
+        # File/Head/Site page — one checkbox per resolved group, seeded
+        # from the main window's selection at every open, Modern-only
+        self.temp_cb_dict = {}
+        self._buildTemperatureSelectionUI()
         # keep the whole dialog within the screen no matter how many files are
         # loaded, so the Previous/Next buttons always stay reachable (issue #202)
         self.applyScreenBounds()
@@ -1085,6 +1118,11 @@ class stdfExporter(QtWidgets.QDialog):
         self.exportUI.WaferHeatMap_cb.setEnabled(enabled)
         self.exportUI.TestCorrelation_cb.setEnabled(enabled)
         self.exportUI.Overview_cb.setEnabled(enabled)  # fork(falbany): Report Overview is Modern-only too
+        # fork(falbany) issue #30: Temperature Selection is Modern-only,
+        # like the other DUT-level filters
+        self.temperature_selection.setVisible(
+            enabled and bool(self.temp_cb_dict)
+        )
 
 
     def applyScreenBounds(self):
@@ -1105,6 +1143,9 @@ class stdfExporter(QtWidgets.QDialog):
         # re-apply the screen bounds in case the dialog is shown on another
         # screen than the one it was created on
         self.applyScreenBounds()
+        # fork(falbany) issue #30: mirror the viewer's current temperature
+        # selection on every open (session state, like the file checkboxes)
+        self.seedTemperatureSelection()
         super().showEvent(event)
 
 
@@ -1266,6 +1307,65 @@ class stdfExporter(QtWidgets.QDialog):
         self.site_cb_dict = {}
     
     
+    def _buildTemperatureSelectionUI(self):
+        """fork(falbany) issue #30: the Temperature Selection group box on
+        the File/Head/Site page, after the Site Selection group."""
+        ui = self.exportUI
+        self.temperature_selection = QtWidgets.QGroupBox(ui.siteScrollContents)
+        self.temperature_selection.setObjectName("temperature_selection")
+        self.temperature_selection.setTitle(self.tr("Temperature Selection"))
+        font = QtGui.QFont()
+        font.setPointSize(11)
+        self.temperature_selection.setFont(font)
+        self.gridLayout_temp = QtWidgets.QGridLayout(self.temperature_selection)
+        self.gridLayout_temp.setSizeConstraint(QtWidgets.QLayout.SetFixedSize)
+        self.gridLayout_temp.setSpacing(20)
+        self.gridLayout_temp.setObjectName("gridLayout_temp")
+        ui.horizontalLayout_HSselection.addWidget(self.temperature_selection, 0, QtCore.Qt.AlignTop)
+        self.temperature_selection.hide()
+
+    def seedTemperatureSelection(self):
+        """Re-seed the temperature checkboxes from the main window's
+        current selection (issue #30, user ruling 8): hidden when the
+        split is inactive (≤ 1 group), all groups checked by default with
+        the viewer's unchecked groups unchecked."""
+        for cb in self.temp_cb_dict.values():
+            self.gridLayout_temp.removeWidget(cb)
+            cb.deleteLater()
+        self.temp_cb_dict = {}
+
+        groups = []
+        viewer_checked = None
+        di = self.mainUI.data_interface if self.mainUI else None
+        if di is not None and di.hasTemperatureSplit():
+            groups = di.getTemperatureGroups()
+            viewer_checked = self.mainUI.getCheckedTemperatures()
+        if not groups:
+            self.temperature_selection.hide()
+            return
+        checked_set = set(viewer_checked) if viewer_checked is not None else set(groups)
+        for index, temp in enumerate(groups):
+            cb = QtWidgets.QCheckBox(self.temperature_selection)
+            cb.setText(format_temperature_group(temp))
+            cb.setChecked(temp in checked_set)
+            row = index // self.FILE_CB_PER_ROW
+            col = index % self.FILE_CB_PER_ROW
+            self.gridLayout_temp.addWidget(cb, row, col)
+            self.temp_cb_dict[temp] = cb
+        self.temperature_selection.setVisible(getSetting().gen.modern_export)
+        self.fitSitePageContents()
+
+    def getSelectedTemperatures(self) -> list | None:
+        """The dialog's checked temperature groups, or None when the
+        selection is inactive (no checkboxes = no split / classic mode)."""
+        if not self.temp_cb_dict:
+            return None
+        return sorted(
+            (temp for temp, cb in self.temp_cb_dict.items() if cb.isChecked()),
+            key=temperature_sort_key,
+        )
+
+
     def refreshUI(self, completeTestList: list, completeWaferList: list, heads: list, sites: list, num_files: int):
         '''
         Called by main UI after loading database

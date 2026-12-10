@@ -99,6 +99,10 @@ class ReportHost:  # pylint: disable=too-few-public-methods
     # fork(falbany): issue #210 — the live manually-excluded DUT set
     # (fid list -> {fid: {dutIndex}}) for the DUT-block prune
     waitForManualExclusions: Callable[[list], dict]
+    # fork(falbany): issue #30 — the export dialog's checked temperature
+    # groups (list of float | None, or None when inactive) for the
+    # filter-only DUT-block prune
+    waitForTemperatureSelection: Callable[[], Any]
     # supersede rank map, one waitForFileDates round-trip per export
     # (reportGenerator._fid_ranks, cached through _fid_ranks_cache)
     _fid_ranks: Callable[[], dict]

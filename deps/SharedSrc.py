@@ -118,6 +118,7 @@ class GeneralConfig(BaseModel):
     exclude_aborted: bool = Field(False, alias="Exclude Aborted")  # fork(falbany): issue #210 drop abnormal-end / Unknown DUTs in exports
     export_manual_exclusions: bool = Field(True, alias="Export Manual Exclusions")  # fork(falbany): issue #210 apply the live manually-excluded DUT set to exports
     split_temperature: bool = Field(False, alias="Split Temperature")  # fork(falbany): split Test Summary by temperature
+    part_id_temp_regex: str = Field("", alias="Part-ID Temp Regex")  # fork(falbany): issue #30 custom Part-ID temperature tag pattern ("" = built-in grammar)
     wafer_heat_map: bool = Field(True, alias="Wafer Heat Map")  # fork(falbany): Wafer Heat Map sheet toggle (modern-only)
     test_correlation: bool = Field(False, alias="Test Correlation")  # fork(falbany): Test Correlation Map sheet toggle (modern-only)
     report_overview: bool = Field(True, alias="Report Overview")  # fork(falbany): Report Overview sheet toggle (modern-only) — default CHECKED (2026-11-27 user ruling)

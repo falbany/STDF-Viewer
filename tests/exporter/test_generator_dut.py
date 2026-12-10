@@ -303,6 +303,7 @@ def build_generated(
     monkeypatch=None,
     file_dates=None,
     manual_exclusions=None,
+    checked_temps=None,
 ):
     """Run report_core() once for {DUT, Trend, Bin, Wafer} (plus FileInfo
     when `with_file_info`) and return (generator,
@@ -409,6 +410,11 @@ def build_generated(
     # `manual_exclusions` overrides the canned empty set
     gen.waitForManualExclusions = lambda fids: (
         {} if manual_exclusions is None else dict(manual_exclusions)
+    )
+    # fork(falbany): issue #30 temperature selection — same deadlock rule;
+    # `checked_temps` overrides the canned inactive selection (None)
+    gen.waitForTemperatureSelection = lambda: (
+        None if checked_temps is None else list(checked_temps)
     )
     # the filter path must never reach the GUI for dutInfo when the DUT
     # sheet rendered
@@ -2000,3 +2006,23 @@ class TestResultFilterAndManualPrune:
         assert [ws[c].value for c in ("M16", "N16", "O16")] == ["SN541", "SN542", "SN543"]
         assert gen._dut210_drop_count == 0
         assert gen._dut210_manual_count == 0
+
+    def test_temperature_filter_prunes_the_other_temp_duts(self, tmp_path, qapp):
+        # canned summary: SN541_T25C, SN542_T25C (failed), SN543_T85C —
+        # keeping only T25 drops the T85 DUT (dutIndex 2)
+        gen, wb, _, _, _ = build_generated(tmp_path, qapp, checked_temps=[25.0])
+        ws = wb["Test Statistics"]
+        assert [ws[c].value for c in ("M16", "N16", "O16")] == ["SN541", "SN542", None]
+        assert len(gen._dut_ctx_order) == 2
+        assert gen._dut_ctx_order == [(1, 0), (1, 1)]
+        # the drop rides the issue #210 counter (filter-only parity)
+        assert gen._dut210_drop_count == 1
+        # the overview's supersede fact stays untouched
+        assert gen._remeasure_drops == set()
+
+    def test_temperature_filter_with_every_group_checked_drops_nothing(self, tmp_path, qapp):
+        gen, wb, _, _, _ = build_generated(tmp_path, qapp, checked_temps=[25.0, 85.0])
+        ws = wb["Test Statistics"]
+        assert [ws[c].value for c in ("M16", "N16", "O16")] == ["SN541", "SN542", "SN543"]
+        assert gen._dut210_drop_count == 0
+        assert len(gen._dut_ctx_order) == 3

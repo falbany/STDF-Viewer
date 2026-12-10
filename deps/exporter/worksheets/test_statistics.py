@@ -49,6 +49,7 @@ from deps.exporter.dedup import (
 )
 from deps.exporter.helpers import (
     DUT_CHUNK_CAP,
+    compile_part_id_pattern,
     cp_formula,
     cpk_formula,
     die_col,
@@ -67,6 +68,7 @@ from deps.exporter.helpers import (
     split_test_name,
     stat_cached,
     stat_formula,
+    temperature_drop_pairs_from_dut_info,
     workflow_key,
 )
 from deps.exporter.worksheets.file_info import file_temperatures_from_file_info
@@ -1231,6 +1233,20 @@ class TestStatisticsMixin(ReportHost):
                 summaryTable = dict(summaryTable)
                 summaryTable["dutInfo"] = resolve_superseded_dut_info(summaryTable["dutInfo"])
         self._remeasure_drops = drops
+        # fork(falbany): per-file MIR Test Temperature — fetched BEFORE the
+        # prune now so the issue #30 temperature filter can resolve the
+        # DUT-block rows. The File Info table is fetched even when that
+        # sheet is not selected — the GUI side answers from its immutable
+        # fileMetaData; the File Info sheet, when selected, fetched the
+        # identical table moments ago.
+        file_info_rows = self.waitForTableData(isFileInfo=True)
+        if self.forceQuit:
+            return
+        # fork(falbany): the identical fetch the File Info sheet makes —
+        # stashed so the Report Overview reads it even when that sheet is
+        # not selected
+        self._file_info_table = file_info_rows
+        file_temperatures = file_temperatures_from_file_info(file_info_rows, self.selectedFiles)
         # fork(falbany): issue #210 — the result filter (Pass Only / Fail
         # Only / Exclude Aborted) and the manual exclusions prune the DUT
         # block too; kept OUT of `_remeasure_drops` so the overview's
@@ -1252,6 +1268,19 @@ class TestStatisticsMixin(ReportHost):
                 )
                 self._dut210_manual_count = len(manual_drops)
                 dut210_drops |= manual_drops
+            # fork(falbany) issue #30: filter-only parity — the export
+            # dialog's unchecked temperatures prune the DUT block the same
+            # way (the existing split_temperature machinery then covers
+            # only the checked groups)
+            checked_temps = self.waitForTemperatureSelection()
+            if checked_temps is not None:
+                dut210_drops |= temperature_drop_pairs_from_dut_info(
+                    summaryTable["dutInfo"],
+                    self.selectedFiles,
+                    checked_temps,
+                    file_temperatures=file_temperatures,
+                    pattern=compile_part_id_pattern(gen_settings.part_id_temp_regex),
+                )
         self._dut210_drop_count = len(dut210_drops)
         drops = drops | dut210_drops
         # fork(falbany): the distinct re-measured part-IDs (Report Overview
@@ -1262,19 +1291,9 @@ class TestStatisticsMixin(ReportHost):
 
         order, dut_ids = self._order_and_ids(summaryTable)
 
-        # per-file MIR Test Temperature (fix wave: the Temperature metadata
-        # row falls back to it when a part ID carries no _T<n>C tag). The
-        # File Info table is fetched even when that sheet is not selected —
-        # the GUI side answers from its immutable fileMetaData; the File
-        # Info sheet, when selected, fetched the identical table moments ago.
-        file_info_rows = self.waitForTableData(isFileInfo=True)
-        if self.forceQuit:
-            return
-        # fork(falbany): the identical fetch the File Info sheet makes —
-        # stashed so the Report Overview reads it even when that sheet is
-        # not selected
-        self._file_info_table = file_info_rows
-        file_temperatures = file_temperatures_from_file_info(file_info_rows, self.selectedFiles)
+        # (issue #30: the per-file MIR Test Temperature fetch moved ABOVE
+        # the prune block so the temperature filter can resolve the rows;
+        # `file_info_rows` / `file_temperatures` are already bound there.)
 
         # shared per-test table (finding 4): die/mirror cells + the six
         # stat caches per test, aligned to the FINAL pruned summaryTable/
