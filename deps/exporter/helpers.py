@@ -35,6 +35,27 @@ from xlsxwriter.utility import xl_col_to_name
 
 from deps.SharedSrc import isPass
 
+# fork(falbany): issue #30 — the Part-ID / MIR temperature grammar moved
+# to the viewer-shared `deps/temperature.py` (single source for viewer and
+# exporter). Re-exported here unchanged so every importer and test keeps
+# working; new temperature utilities (group labels, drop-pairs) live there.
+# pylint: disable=unused-import  # re-export block (ruff: F401 noqa'd below)
+from deps.temperature import (  # noqa: F401 — re-export
+    PART_ID_SEPARATOR,
+    TEMPERATURE_RE,
+    compile_part_id_pattern,
+    distinct_temperature_groups,
+    format_temperature_group,
+    format_temperature_label,
+    parse_temperature,
+    parse_temperature_text,
+    part_id_base,
+    resolve_dut_temperature,
+    temperature_drop_map_from_records,
+    temperature_drop_pairs_from_dut_info,
+    temperature_sort_key,
+)
+
 
 def get_column_letter(col: int) -> str:
     """1-based column letter ("A" for 1), wrapping xlsxwriter's 0-based
@@ -42,46 +63,6 @@ def get_column_letter(col: int) -> str:
     1-based Excel notation regardless of engine index conventions."""
     return xl_col_to_name(col - 1)
 
-
-# Default Part-ID separator. The temperature tag patterns below are built
-# from it once at import — change this constant to retarget both.
-PART_ID_SEPARATOR = "_"
-_ESCAPED_SEPARATOR = re.escape(PART_ID_SEPARATOR)
-
-# Loose temperature unit after the number, longest-first, case-insensitive
-# (applied by the compiling flags): words, bracketed words, bracketed
-# letters, degree sign, bare letters.
-_TEMP_UNIT = (
-    r"\[?\s*+°?\s*+(?:CELSIUS|KELVIN)\s*+\]?"
-    r"|\[\s*+°?\s*+[CK]\s*+\]"
-    r"|°\s*+[CK]?"
-    r"|[CK]"
-)
-
-# Part-ID temperature tag, e.g. the "_T25C" in "SN541_T25C": optional sign
-# and decimal, spaces allowed around the number and unit, unit optional
-# (word / [word] / [C] / [K] / ° / °C / °K / C / K, optionally after a
-# separator); without a unit the tag must be followed by the separator or
-# end of string ("_T25_", "_T25_DIE1", "_T25"). Case-insensitive; signed
-# so cold temperatures ("_T-5.5C") match.
-TEMPERATURE_RE = re.compile(
-    rf"{_ESCAPED_SEPARATOR}T\s*+(?P<temp>[+-]?\d+(?:\.\d+)?)\s*+"
-    rf"(?:{_ESCAPED_SEPARATOR}?\s*+(?P<unit>{_TEMP_UNIT})"
-    rf"|(?=\s*+{_ESCAPED_SEPARATOR}|\s*+$))",
-    re.IGNORECASE,
-)
-
-# Kelvin unit tokens, normalized (strip brackets/degree/spaces, upper).
-_KELVIN_UNITS = frozenset(("K", "KELVIN"))
-_KELVIN_OFFSET = 273.15
-
-# Free-text temperature (MIR TST_TEMP): first number, optional loose unit,
-# no separator/anchor requirement — "25", "25C", "25.5 °C", "298 K".
-_TEMPERATURE_TEXT_RE = re.compile(
-    rf"(?P<temp>[+-]?\d+(?:\.\d+)?)\s*+{_ESCAPED_SEPARATOR}?\s*+"
-    rf"(?P<unit>{_TEMP_UNIT})?",
-    re.IGNORECASE,
-)
 
 # First integer anywhere in a string (fallback extractor for the DB-shaped
 # "N ms" / "Bin N" metadata values below).
@@ -96,99 +77,6 @@ DEFAULT_PARAM_PATTERN = re.compile(r"^(?P<test>.+)/(?P<param>[^/]+)$")
 # fits only while 13 + n + 3 + n <= 16384, i.e.
 # n <= (16384 - 13 - 3) // 2 = 8184 DUTs per sheet.
 DUT_CHUNK_CAP = 8184
-
-
-def _to_celsius(value: float, unit: str | None) -> float:
-    """Value as Celsius: Kelvin units shift by 273.15, rounded to 2
-    decimals so float noise never reaches a sheet label; Celsius units and
-    an absent unit pass through."""
-    if unit is None:
-        return value
-    if unit.strip("[]° \t").upper() in _KELVIN_UNITS:
-        return round(value - _KELVIN_OFFSET, 2)
-    return value
-
-
-def parse_temperature(part_id: str | None) -> float | None:
-    """Return the temperature encoded in a part ID as Celsius, last match
-    wins. Accepts the loose unit grammar of ``TEMPERATURE_RE`` (C/K words,
-    brackets, degree sign, spaces, or no unit before the separator/end) and
-    converts Kelvin tags (``"_T298K"`` -> ``24.85``). ``None`` when the ID
-    is ``None`` or carries no tag."""
-    if part_id is None:
-        return None
-    last = None
-    for match in TEMPERATURE_RE.finditer(part_id):
-        last = match
-    if last is None:
-        return None
-    return _to_celsius(float(last.group("temp")), last.group("unit"))
-
-
-def parse_temperature_text(value) -> float | None:
-    """Temperature as a float in Celsius from a File Info "Test
-    Temperature:" cell. MIR TST_TEMP is free text: the first number wins,
-    an adjacent loose unit is honored (``"298 K"`` -> ``24.85``), a bare
-    number parses as-is. A multi-subfile group cell collapses per
-    formatFileGroupValues into ``"#1 → 25C\\n#2 → -40C"`` — the first
-    subfile's line is taken. ``None`` when the value is absent or carries
-    no number (blank cell, "N/A").
-    """
-    if value is None:
-        return None
-    if isinstance(value, (int, float)):
-        return None if math.isnan(value) else float(value)  # NaN -> None
-    text = str(value).strip()
-    if "\n" in text:
-        # multi-subfile composite ("#1 → 25C\n#2 → -40C"): first subfile wins
-        text = text.split("\n", 1)[0]
-    if text.startswith("#") and "→" in text:
-        # drop the "#n →" source prefix so its index never parses as a number
-        text = text.split("→", 1)[1]
-    match = _TEMPERATURE_TEXT_RE.search(text)
-    if match is None:
-        return None
-    return _to_celsius(float(match.group("temp")), match.group("unit"))
-
-
-def resolve_dut_temperature(part_id: str | None, file_temperature: float | None) -> float | None:
-    """One resolver, two consumers (DUT Summary design §7.4): the
-    Temperature metadata row and the temperature split group by the SAME
-    per-DUT value. A ``_T<n>C`` tag in the Part ID wins; the file's
-    recorded MIR TST_TEMP covers untagged IDs; ``None`` when neither
-    source carries a number. ``0.0`` is a value, never a fallback
-    trigger."""
-    tagged = parse_temperature(part_id)
-    return tagged if tagged is not None else file_temperature
-
-
-def format_temperature_label(value: float) -> str:
-    """The ``T<n>`` label of a split sheet name: the float with a trimmed
-    trailing ``.0`` — ``25.0`` -> ``"25"``, ``125.5`` -> ``"125.5"``,
-    ``-55.0`` -> ``"-55"``. Float rendering cannot produce a forbidden
-    sheet-name character, and every label stays far under Excel's
-    31-character sheet-name cap."""
-    if value == int(value):
-        return str(int(value))
-    return repr(float(value))
-
-
-def part_id_base(part_id: str | None) -> str:
-    """Return the part ID without its (last) temperature tag.
-
-    ``"SN541_T25C"`` -> ``"SN541"`` — the strip removes the tag including a
-    matched unit; with the no-unit lookahead form the separator survives
-    (``"SN541_T25_DIE1"`` -> ``"SN541_DIE1"``, ``"SN541_T25_"`` stays
-    ``"SN541_"``). Returns the full original ID unchanged when no tag is
-    present (``""`` for a ``None`` ID).
-    """
-    if part_id is None:
-        return ""
-    matches = list(TEMPERATURE_RE.finditer(part_id))
-    if not matches:
-        return part_id
-    last = matches[-1]
-    return part_id[: last.start()] + part_id[last.end() :]
 
 
 def parse_test_time(value) -> int | str:
@@ -397,7 +285,7 @@ def cp_formula_col(
     block's SpecMax/SpecMin cells ({col}{spec_max_row} / {col}{spec_min_row}).
     IFERROR blanks σ=0 and missing limits."""
     return (
-        f'=IFERROR(({col}{spec_max_row}-{col}{spec_min_row})'
+        f"=IFERROR(({col}{spec_max_row}-{col}{spec_min_row})"
         f'/(6*SUBTOTAL(107,{col}{first_row}:{col}{last_row})),"")'
     )
 
@@ -620,10 +508,7 @@ def row_stat_caches(nums, lo, hi, mirror_cells) -> tuple:
             cpk = min((hi - avg) / (3 * sigma), (avg - lo) / (3 * sigma))
 
     if lo is not None or hi is not None:
-        fails = sum(
-            1 for v in nums
-            if (lo is not None and v < lo) or (hi is not None and v > hi)
-        )
+        fails = sum(1 for v in nums if (lo is not None and v < lo) or (hi is not None and v > hi))
     else:
         fails = sum(1 for f in numeric_values(mirror_cells) if f == 1)
     return mn, mx, avg, cp, cpk, fails
