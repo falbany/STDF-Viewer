@@ -1101,10 +1101,14 @@ class stdfExporter(QtWidgets.QDialog):
         self.exportUI.previousBtn.setDisabled(True)
         self.previousPageIndex = 0
         self.changeBtnStyle()
-        # fit the dialog to its content but never exceed the screen cap, so
-        # wide File/Head/Site grids show without scrollbars when they can,
-        # and scroll instead of clipping the buttons when they can't (issue #202)
-        self.resize(self.sizeHint().boundedTo(self.maximumSize()))
+        # fit the dialog to its content — including the File/Head/Site page's
+        # natural grid size — but never exceed the screen cap, so the grids
+        # show without scrollbars when they can, and scroll instead of
+        # clipping anything when they can't (issue #202)
+        size = self.sizeHint().boundedTo(self.maximumSize())
+        contents = self.exportUI.siteScrollContents.size()
+        size.expandTo(QtCore.QSize(contents.width() + 60, contents.height() + 60))
+        self.resize(size.boundedTo(self.maximumSize()))
         self.exec_()
         
     
@@ -1247,6 +1251,11 @@ class stdfExporter(QtWidgets.QDialog):
             col = siteNum % 8
             self.exportUI.gridLayout_site.addWidget(siteCB, row, col)
             self.site_cb_dict[siteNum] = siteCB
+        # size the scroll contents to the natural size of the three grids: the
+        # page scroll area (not widget-resizable) then scrolls whenever the
+        # page is smaller, instead of squeezing the checkbox labels (issue #202)
+        self.exportUI.siteScrollContents.resize(
+            self.exportUI.horizontalLayout_HSselection.sizeHint())
         self._sync_option_checkboxes()
     
     
