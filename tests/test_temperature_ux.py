@@ -767,6 +767,27 @@ class TestExportDialogTemperatureBox:
             getSetting().gen.split_temperature = original
         dlg.deleteLater()
 
+    def test_progress_displayer_fetches_the_selection_from_the_dialog(self, qapp):
+        """Regression: the channel round-trip handler lives on
+        progressDisplayer and must fetch through the main window — calling
+        the exporter dialog's method directly crashed every Modern export
+        with a DUT block (AttributeError)."""
+        from deps.uic_stdExporter import progressDisplayer
+
+        groups = [-5.0, 25.0, 85.0]
+        dlg = self._dialog(qapp, groups=groups, viewer_checked=[25.0])
+        dlg.seedTemperatureSelection()
+        # mirror MyWindow.getTemperatureSelectionForReport on the fake parent
+        dlg.mainUI.getTemperatureSelectionForReport = lambda: dlg.getSelectedTemperatures()
+        pd = progressDisplayer(parent=dlg)
+        try:
+            # the real wiring: generator emit -> progressDisplayer handler
+            pd.signals.retrieveTemperatureSelectionSignal.emit()
+            assert pd.channel.dataListChannel == [25.0]
+        finally:
+            pd.deleteLater()
+        dlg.deleteLater()
+
     def test_box_seeded_from_viewer_selection(self, qapp):
         groups = [-5.0, 25.0, 85.0]
         dlg = self._dialog(qapp, groups=groups, viewer_checked=[25.0])

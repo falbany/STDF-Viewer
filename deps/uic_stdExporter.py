@@ -894,8 +894,16 @@ class progressDisplayer(QtWidgets.QDialog):
 
     def getTemperatureSelectionFromParent(self):
         """fork(falbany): issue #30 — GUI-thread fetch of the export
-        dialog's checked temperature groups (filter-only parity)."""
-        self.channel.dataListChannel = self.getSelectedTemperatures()
+        dialog's checked temperature groups (filter-only parity).
+
+        Regression fix: this handler lives on `progressDisplayer`, whose
+        `mainUI` is the main window — `getSelectedTemperatures` belongs to
+        the exporter dialog, so the fetch routes through the main window's
+        `getTemperatureSelectionForReport()` like every sibling handler
+        (an unguarded call crashed every Modern export with a DUT block:
+        AttributeError: 'progressDisplayer' object has no attribute
+        'getSelectedTemperatures')."""
+        self.channel.dataListChannel = self.mainUI.getTemperatureSelectionForReport()
         self.mutex.lock()   # wait the mutex to unlock once the thread paused
         self.condWait.wakeAll()
         self.mutex.unlock()
