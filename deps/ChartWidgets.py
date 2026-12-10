@@ -183,6 +183,7 @@ class PlotMenu(QMenu):
         self.pickMode = QAction("Data Pick Mode", self)
         self.clearSelection = QAction("Clear Selections", self)
         self.showDutData = QAction("Show Selected DUT Data", self)
+        self.excludeDuts = QAction("Exclude Selected DUT(s)", self)
         # set left mouse button mode to checkable
         self.scaleMode.setCheckable(True)
         self.panMode.setCheckable(True)
@@ -194,7 +195,8 @@ class PlotMenu(QMenu):
                          self.panMode,
                          self.pickMode,
                          self.clearSelection,
-                         self.showDutData])
+                         self.showDutData,
+                         self.excludeDuts])
         
     def connectRestore(self, restoreMethod):
         self.restoreMode.triggered.connect(restoreMethod)
@@ -213,6 +215,11 @@ class PlotMenu(QMenu):
     
     def connectShowDut(self, showDutMethod):
         self.showDutData.triggered.connect(showDutMethod)
+
+    def connectExcludeDuts(self, excludeDutMethod):
+        """Bind the manual DUT exclusion action (issue #210).
+        """
+        self.excludeDuts.triggered.connect(excludeDutMethod)
         
     def uncheckOthers(self, currentName: str):
         for n, act in [("scale", self.scaleMode), ("pan", self.panMode), ("pick", self.pickMode)]:
@@ -241,9 +248,18 @@ class GraphicViewWithMenu(pg.GraphicsView):
         self.menu = PlotMenu()
         self.connectActions()
         self.showDutSignal = None
-        
+        self.excludeDutSignal = None
+
     def setShowDutSignal(self, signal):
         self.showDutSignal = signal
+
+    def setExcludeDutSignal(self, signal):
+        """Attach the manual-exclusion signal; leave None to hide the action's effect.
+
+        Only Trend / Histogram / Wafer charts wire it (issue #210); Bin charts
+        select whole bins, which the exclusion set does not key on.
+        """
+        self.excludeDutSignal = signal
 
     def _fitTitle(self):
         # the title label reserves its full text width as the layout's
@@ -485,6 +501,7 @@ class GraphicViewWithMenu(pg.GraphicsView):
         self.menu.connectPick(self.onPickMode)
         self.menu.connectClearSelection(self.onClearSel)
         self.menu.connectShowDut(self.onShowDut)
+        self.menu.connectExcludeDuts(self.onExcludeDuts)
     
     def onRestoreMode(self):
         for view in self.view_list:
@@ -525,6 +542,18 @@ class GraphicViewWithMenu(pg.GraphicsView):
         # send data to main UI
         if self.showDutSignal:
             self.showDutSignal.emit(selectedData)
+
+    def onExcludeDuts(self):
+        """Manual exclusion of the picked points / bars / dies (issue #210).
+
+        Collected with the same per-view selection readers as `onShowDut`;
+        no-op when no signal is wired (Bin charts) or nothing is selected.
+        """
+        selectedData = []
+        for view in self.view_list:
+            selectedData.extend(view.getSelectedDataForDutTable())
+        if self.excludeDutSignal and selectedData:
+            self.excludeDutSignal.emit(selectedData)
 
 
 class StdfViewrViewBox(pg.ViewBox):
