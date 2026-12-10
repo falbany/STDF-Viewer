@@ -295,7 +295,9 @@ class TestLabelsNeverCompressed:
     def test_contents_sized_to_natural_grid_size(self, exporter):
         _refresh(exporter, num_files=17)
         contents = exporter.exportUI.siteScrollContents
-        hint = exporter.exportUI.horizontalLayout_HSselection.sizeHint()
+        # issue #30: the natural size comes from the vertical stack
+        # (File/Head/Site row + the Temperature Selection group below it)
+        hint = exporter.exportUI.verticalLayout_siteScroll.sizeHint()
         assert contents.width() == hint.width()
         assert contents.height() == hint.height()
         # activate the (hidden) layout so the group boxes get their geometry

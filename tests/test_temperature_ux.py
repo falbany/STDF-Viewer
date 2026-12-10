@@ -721,11 +721,50 @@ class TestExportDialogTemperatureBox:
         dlg = stdfExporter(parent)
         return dlg
 
-    def test_box_hidden_without_split(self, qapp):
+    def test_split_temperature_lives_in_the_temperature_group(self, qapp):
         dlg = self._dialog(qapp, groups=None)
+        # the Split Temperature option moved from the first page's option
+        # list into the Temperature Selection group on the File/Head/Site
+        # page (issue #30): same object name, new parent
+        cb = dlg.exportUI.SplitTemperature_cb
+        assert cb.parentWidget() is dlg.temperature_selection
+        assert cb.text() == "Split Temperature"
+        assert cb.toolTip()
+        # navigate to the File/Head/Site page (the stacked widget hides
+        # the other pages, so isVisibleTo is False from page 0)
+        dlg.exportUI.stackedWidget.setCurrentIndex(2)
+        # the group stays visible in Modern mode even without resolved
+        # temperatures — it hosts the option; only the checkbox grid is
+        # empty and the selection stays inactive
         dlg.seedTemperatureSelection()
-        assert not dlg.temperature_selection.isVisibleTo(dlg)
+        assert dlg.temperature_selection.isVisibleTo(dlg)
+        assert dlg.temp_cb_dict == {}
         assert dlg.getSelectedTemperatures() is None
+        # the classic (non-Modern) exporter hides the whole group
+        # (ModernReport_cb binds `clicked`, so the programmatic setChecked
+        # is followed by an explicit _sync_option_checkboxes call)
+        dlg.exportUI.ModernReport_cb.setChecked(False)
+        dlg._sync_option_checkboxes()
+        assert not dlg.temperature_selection.isVisibleTo(dlg)
+        dlg.exportUI.ModernReport_cb.setChecked(True)
+        dlg._sync_option_checkboxes()
+        assert dlg.temperature_selection.isVisibleTo(dlg)
+        dlg.deleteLater()
+
+    def test_split_temperature_toggle_persists_the_setting(self, qapp, monkeypatch):
+        import deps.uic_stdExporter as exporter_module
+        from deps.SharedSrc import getSetting
+
+        dumped = []
+        monkeypatch.setattr(exporter_module, "dumpConfigFile", lambda: dumped.append(1))
+        dlg = self._dialog(qapp, groups=None)
+        original = getSetting().gen.split_temperature
+        try:
+            dlg.exportUI.SplitTemperature_cb.setChecked(not original)
+            assert getSetting().gen.split_temperature == (not original)
+            assert dumped == [1]
+        finally:
+            getSetting().gen.split_temperature = original
         dlg.deleteLater()
 
     def test_box_seeded_from_viewer_selection(self, qapp):

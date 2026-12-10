@@ -218,9 +218,10 @@ class Ui_exportUI(object):
         spacerItem_manualExcl = QtWidgets.QSpacerItem(20, 20, QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Minimum)
         self.horizontalLayout_manualExcl.addItem(spacerItem_manualExcl)
         self.verticalLayout_2.addLayout(self.horizontalLayout_manualExcl)
-        self.SplitTemperature_cb = QtWidgets.QCheckBox(self.contentPage)  # fork(falbany): split DUT Summary by temperature
-        self.SplitTemperature_cb.setObjectName("SplitTemperature_cb")
-        self.verticalLayout_2.addWidget(self.SplitTemperature_cb)
+        # fork(falbany): the Split Temperature checkbox moved to the
+        # Temperature Selection group on the File/Head/Site page (issue #30)
+        # — it is created dynamically there
+        # (stdfExporter._buildTemperatureSelectionUI)
         self.stackedWidget.addWidget(self.contentPage)
         self.testPage = QtWidgets.QWidget()
         self.testPage.setObjectName("testPage")
@@ -372,9 +373,19 @@ class Ui_exportUI(object):
         self.siteScrollContents = QtWidgets.QWidget()
         self.siteScrollContents.setGeometry(QtCore.QRect(0, 0, 620, 150))
         self.siteScrollContents.setObjectName("siteScrollContents")
-        self.horizontalLayout_HSselection = QtWidgets.QHBoxLayout(self.siteScrollContents)
-        self.horizontalLayout_HSselection.setContentsMargins(-1, 0, -1, -1)
+        # fork(falbany): vertical stack — the File/Head/Site row keeps its
+        # natural width (issue #202 guarantees the dialog opens wide enough
+        # for it) and the Temperature Selection group sits BELOW the row
+        # (issue #30) instead of widening it past the viewport
+        self.verticalLayout_siteScroll = QtWidgets.QVBoxLayout(self.siteScrollContents)
+        self.verticalLayout_siteScroll.setContentsMargins(-1, 0, -1, -1)
+        self.verticalLayout_siteScroll.setObjectName("verticalLayout_siteScroll")
+        self.horizontalLayout_HSselection = QtWidgets.QHBoxLayout()
+        # zero margins: the wrapping vbox owns them (same net geometry as
+        # when this row was the contents' top-level layout)
+        self.horizontalLayout_HSselection.setContentsMargins(0, 0, 0, 0)
         self.horizontalLayout_HSselection.setObjectName("horizontalLayout_HSselection")
+        self.verticalLayout_siteScroll.addLayout(self.horizontalLayout_HSselection)
         self.file_selection = QtWidgets.QGroupBox(self.siteScrollContents)
         self.file_selection.setMinimumSize(QtCore.QSize(100, 0))
         # un-shrinkable: the page scroll area scrolls when the natural grid
@@ -644,7 +655,8 @@ class Ui_exportUI(object):
                 "The count of currently excluded DUTs shows in the label.",
             )
         )
-        self.SplitTemperature_cb.setText(_translate("exportUI", "Split Temperature"))  # fork(falbany): split DUT Summary by temperature
+        # fork(falbany): SplitTemperature_cb text is set at its dynamic
+        # creation (Temperature Selection group, File/Head/Site page)
         self.PPQQ_cb.setText(_translate("exportUI", "Normal Validation"))
         self.Correlation_cb.setText(_translate("exportUI", "Correlation"))
         self.exportPath_selection.setTitle(_translate("exportUI", "Export Path Selection"))
