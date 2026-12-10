@@ -1104,23 +1104,18 @@ class stdfExporter(QtWidgets.QDialog):
     def _sync_option_checkboxes(self):
         # fork(falbany): these options are Modern-only — disabled with it
         enabled = self.exportUI.ModernReport_cb.isChecked()
-        self.exportUI.dutModeLabel.setEnabled(enabled)
-        self.exportUI.SupersedeDefault_rb.setEnabled(enabled)
-        self.exportUI.SupersedeLatest_rb.setEnabled(enabled)
-        self.exportUI.SupersedeKeepAll_rb.setEnabled(enabled)
+        # fork(falbany) issue #30: the DUT Selection and DUT Result groups
+        # live on the File/Head/Site page and are Modern-only like the
+        # other DUT-level filters — group visibility gates their content
+        self.exportUI.dut_selection_group.setVisible(enabled)
+        self.exportUI.dut_result_group.setVisible(enabled)
         has_wafer = any(not item.startswith("-\t") for item in self.AllWaferItems)
         self.exportUI.MatchWaferXY_cb.setEnabled(
-            enabled and self.exportUI.SupersedeLatest_rb.isChecked() and has_wafer
+            self.exportUI.SupersedeLatest_rb.isChecked() and has_wafer
         )
-        # fork(falbany): issue #210 controls — result filter is Modern-only;
         # the manual-exclusion checkbox additionally needs excluded DUTs
-        self.exportUI.dutResultLabel.setEnabled(enabled)
-        self.exportUI.ResultAll_rb.setEnabled(enabled)
-        self.exportUI.ResultPass_rb.setEnabled(enabled)
-        self.exportUI.ResultFail_rb.setEnabled(enabled)
-        self.exportUI.ExcludeAborted_cb.setEnabled(enabled)
         self.exportUI.ManualExclusions_cb.setEnabled(
-            enabled and getattr(self, "_manualExclusionCount", 0) > 0
+            getattr(self, "_manualExclusionCount", 0) > 0
         )
         self.exportUI.WaferHeatMap_cb.setEnabled(enabled)
         self.exportUI.TestCorrelation_cb.setEnabled(enabled)
@@ -1131,8 +1126,8 @@ class stdfExporter(QtWidgets.QDialog):
         # filters — the whole group's visibility gates its content, so the
         # per-widget SplitTemperature_cb setEnabled is gone
         self.temperature_selection.setVisible(enabled)
-        # the group's visibility changes the File/Head/Site row's natural
-        # size — re-fit the scroll contents (issue #202 mechanics)
+        # the groups' visibility changes the site page's natural size —
+        # re-fit the scroll contents (issue #202 mechanics)
         self.fitSitePageContents()
 
 

@@ -724,6 +724,11 @@ class TestQtDutSelectionUiAndFilter:
         ui = Ui_exportUI()
         ui.setupUi(dlg)
 
+        # issue #30: both DUT blocks live on the File/Head/Site page
+        assert ui.SupersedeDefault_rb.parentWidget() is ui.dut_selection_group
+        assert ui.ResultAll_rb.parentWidget() is ui.dut_result_group
+        assert ui.dut_selection_group.title() == "DUT Selection"
+        assert ui.dut_result_group.title() == "DUT Result"
         assert ui.SupersedeDefault_rb.text() == "Default"
         assert ui.SupersedeDefault_rb.isChecked() is True
         assert ui.SupersedeLatest_rb.text() == "Latest Only"
@@ -735,7 +740,7 @@ class TestQtDutSelectionUiAndFilter:
         assert ui.MatchWaferXY_cb.isEnabled() is False
         assert ui.MatchWaferXY_cb.testAttribute(QtCore.Qt.WA_AlwaysShowToolTips) is True
         for widget in (
-            ui.dutModeLabel,
+            ui.dut_selection_group,
             ui.SupersedeDefault_rb,
             ui.SupersedeLatest_rb,
             ui.SupersedeKeepAll_rb,
@@ -744,7 +749,6 @@ class TestQtDutSelectionUiAndFilter:
             assert widget.toolTip()
 
         # fork(falbany): issue #210 result filter row + manual exclusions
-        assert ui.dutResultLabel.text() == "DUT Result:"
         assert ui.ResultAll_rb.text() == "All"
         assert ui.ResultAll_rb.isChecked() is True
         assert ui.ResultPass_rb.text() == "Pass Only"
@@ -763,7 +767,7 @@ class TestQtDutSelectionUiAndFilter:
         assert ui.ManualExclusions_cb.isChecked() is True
         assert "(%d)" not in ui.ManualExclusions_cb.text() or ui.ManualExclusions_cb.text().startswith("Apply manual DUT exclusions")
         for widget in (
-            ui.dutResultLabel,
+            ui.dut_result_group,
             ui.ResultAll_rb,
             ui.ResultPass_rb,
             ui.ResultFail_rb,
