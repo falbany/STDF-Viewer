@@ -743,6 +743,34 @@ class TestQtDutSelectionUiAndFilter:
         ):
             assert widget.toolTip()
 
+        # fork(falbany): issue #210 result filter row + manual exclusions
+        assert ui.dutResultLabel.text() == "DUT Result:"
+        assert ui.ResultAll_rb.text() == "All"
+        assert ui.ResultAll_rb.isChecked() is True
+        assert ui.ResultPass_rb.text() == "Pass Only"
+        assert ui.ResultFail_rb.text() == "Fail Only"
+        assert ui.ExcludeAborted_cb.text() == "Exclude Aborted"
+        assert ui.ExcludeAborted_cb.isChecked() is False
+        assert ui.ExcludeAborted_cb.testAttribute(QtCore.Qt.WA_AlwaysShowToolTips) is True
+        # own QButtonGroup: Pass Only unchecks All but leaves the supersede trio alone
+        ui.ResultPass_rb.setChecked(True)
+        assert ui.ResultAll_rb.isChecked() is False
+        assert ui.ResultFail_rb.isChecked() is False
+        assert ui.SupersedeDefault_rb.isChecked() is True
+        ui.SupersedeKeepAll_rb.setChecked(True)
+        assert ui.ResultPass_rb.isChecked() is True
+        # manual exclusions default ON with a count placeholder + tooltips
+        assert ui.ManualExclusions_cb.isChecked() is True
+        assert "(%d)" not in ui.ManualExclusions_cb.text() or ui.ManualExclusions_cb.text().startswith("Apply manual DUT exclusions")
+        for widget in (
+            ui.dutResultLabel,
+            ui.ResultAll_rb,
+            ui.ResultPass_rb,
+            ui.ResultFail_rb,
+            ui.ExcludeAborted_cb,
+            ui.ManualExclusions_cb,
+        ):
+            assert widget.toolTip()
         dlg.deleteLater()
 
     def test_color_sql_query_model_decodes_superseded_rows_in_keep_all_mode(self, qapp, tmp_path):

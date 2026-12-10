@@ -302,6 +302,7 @@ def build_generated(
     gdr_selected=False,
     monkeypatch=None,
     file_dates=None,
+    manual_exclusions=None,
 ):
     """Run report_core() once for {DUT, Trend, Bin, Wafer} (plus FileInfo
     when `with_file_info`) and return (generator,
@@ -312,6 +313,8 @@ def build_generated(
     `hide_remeasured` flips the filter setting for the run (pass the test's
     `monkeypatch` fixture so it auto-restores). `wafer_tuples` overrides the
     wafer selection (e.g. [(-1, -1, "STACK")] for the stacked-wafer path).
+    `manual_exclusions` overrides the canned issue #210 manual-exclusion
+    set (default {} — the filter must fetch nothing).
     `heat_selected` adds the Wafer Heat Map content (issue #13: +1 tick
     when a stacked tuple is present)."""
     testTuples = [(10, 0, "0_TXCC/VCCC_ASIC"), (12, 0, "2_Func/scanchain")]
@@ -401,6 +404,11 @@ def build_generated(
     # thread; `file_dates` overrides the canned single-file dates
     gen.waitForFileDates = lambda fids: (
         {1: (1, "2026-01-01 10:00:00 (UTC+0)", "")} if file_dates is None else file_dates
+    )
+    # fork(falbany): issue #210 manual exclusions — same deadlock rule;
+    # `manual_exclusions` overrides the canned empty set
+    gen.waitForManualExclusions = lambda fids: (
+        {} if manual_exclusions is None else dict(manual_exclusions)
     )
     # the filter path must never reach the GUI for dutInfo when the DUT
     # sheet rendered
@@ -1930,3 +1938,65 @@ class TestDutContextSharedStats:
             assert len(die) == len(mirror) == 3
             assert len(caches) == 6
             assert isinstance(has_num, bool)
+
+
+class TestResultFilterAndManualPrune:
+    """Issue #210: the result filter and the manual exclusions prune the
+    DUT-block sheets exactly like the re-measure filter does, without
+    polluting `_remeasure_drops` (the overview's superseded fact)."""
+
+    def test_manual_exclusions_prune_dut_columns(self, tmp_path, qapp):
+        gen, wb, _, _, _ = build_generated(tmp_path, qapp, manual_exclusions={1: {1}})
+        ws = wb["Test Statistics"]
+        # dutIndex 1 (the failed SN542) is gone; SN541 and SN543 remain
+        assert ws["M16"].value == "SN541"
+        assert ws["N16"].value == "SN543"
+        assert ws["O16"].value in (None, "")
+        assert len(gen._dut_ctx_order) == 2
+        assert gen._dut210_drop_count == 1
+        assert gen._dut210_manual_count == 1
+        # the overview's supersede fact stays untouched
+        assert gen._remeasure_drops == set()
+
+    def test_pass_only_drops_the_failed_dut(self, tmp_path, qapp, monkeypatch):
+        monkeypatch.setattr(getSetting().gen, "result_filter", "pass_only")
+        gen, wb, _, _, _ = build_generated(tmp_path, qapp)
+        ws = wb["Test Statistics"]
+        # make_summary: DUT 0 (SN541) passes, DUT 1 (SN542) fails, DUT 2 (SN543) passes
+        assert ws["M16"].value == "SN541"
+        assert ws["N16"].value == "SN543"
+        assert ws["O16"].value in (None, "")
+        assert gen._dut210_drop_count == 1
+        assert gen._dut210_manual_count == 0
+
+    def test_fail_only_keeps_only_the_failed_dut(self, tmp_path, qapp, monkeypatch):
+        monkeypatch.setattr(getSetting().gen, "result_filter", "fail_only")
+        gen, wb, _, _, _ = build_generated(tmp_path, qapp)
+        ws = wb["Test Statistics"]
+        assert ws["M16"].value == "SN542"
+        assert ws["N16"].value in (None, "")
+        assert gen._dut210_drop_count == 2
+
+    def test_exclude_aborted_alone_keeps_everything_when_no_abort_bits(
+        self, tmp_path, qapp, monkeypatch
+    ):
+        monkeypatch.setattr(getSetting().gen, "exclude_aborted", True)
+        gen, _wb, _, _, _ = build_generated(tmp_path, qapp)
+        # the fixture flags carry no PART_FLG bit 2 and no Unknown status
+        assert gen._dut210_drop_count == 0
+        assert len(gen._dut_ctx_order) == 3
+
+    def test_composability_manual_plus_result_filter(self, tmp_path, qapp, monkeypatch):
+        monkeypatch.setattr(getSetting().gen, "result_filter", "pass_only")
+        gen, _wb, _, _, _ = build_generated(tmp_path, qapp, manual_exclusions={1: {2}})
+        # Pass Only drops DUT 1; the manual set drops DUT 2 (a pass)
+        assert len(gen._dut_ctx_order) == 1
+        assert gen._dut_ctx_order == [(1, 0)]
+        assert gen._dut210_drop_count == 2
+
+    def test_filters_off_keeps_all_columns(self, tmp_path, qapp):
+        gen, wb, _, _, _ = build_generated(tmp_path, qapp)
+        ws = wb["Test Statistics"]
+        assert [ws[c].value for c in ("M16", "N16", "O16")] == ["SN541", "SN542", "SN543"]
+        assert gen._dut210_drop_count == 0
+        assert gen._dut210_manual_count == 0

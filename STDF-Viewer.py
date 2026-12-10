@@ -1842,9 +1842,9 @@ class MyWindow(QtWidgets.QMainWindow):
         return None
             
             
-    def _exportDutExclusion(self, fids: list[int]) -> dict | None:
+    def _exportLatestExclusion(self, fids: list[int]) -> dict | None:
         '''
-        Return latest-only DUT exclusions for Modern report exports when
+        Latest-only DUT exclusions for Modern report exports when
         Latest Only (`settings.gen.hide_remeasured`) is selected.
         Independent of the main GUI's DUT Selection tab.
         '''
@@ -1858,6 +1858,85 @@ class MyWindow(QtWidgets.QMainWindow):
         return self.data_interface.getLatestOnlyExclusions(
             fids, match_wafer_xy=settings.gen.match_wafer_xy
         )
+
+    def _exportResultExclusion(self, fids: list[int]) -> dict | None:
+        '''
+        Issue #210 result-filter exclusions (Pass Only / Fail Only / Exclude
+        Aborted) for Modern report exports, classified against the raw
+        PART_FLG status in Keep All (R&R) mode. None when inactive.
+        '''
+        settings = getSetting()
+        if self.data_interface is None or not settings.gen.modern_export:
+            return None
+        result_mode = self._exportResultMode()
+        exclude_aborted = settings.gen.exclude_aborted
+        if result_mode == ResultMode.ALL and not exclude_aborted:
+            return None
+        return self.data_interface.getResultExclusions(
+            fids,
+            include_superseded=self._exportKeepAll(),
+            result_mode=result_mode,
+            exclude_aborted=exclude_aborted,
+        )
+
+    def _exportResultMode(self) -> ResultMode:
+        """The exporter's persisted issue #210 result filter as a ResultMode."""
+        settings = getSetting()
+        if settings.gen.result_filter == "pass_only":
+            return ResultMode.PASS_ONLY
+        if settings.gen.result_filter == "fail_only":
+            return ResultMode.FAIL_ONLY
+        return ResultMode.ALL
+
+    def _exportManualExclusions(self, fids: list[int]) -> dict | None:
+        '''
+        The live manually-excluded DUT set restricted to `fids`, applied to
+        Modern report exports when `settings.gen.export_manual_exclusions`.
+        None when the toggle is off or the set is empty.
+        '''
+        settings = getSetting()
+        if (
+            self.data_interface is None
+            or not settings.gen.modern_export
+            or not settings.gen.export_manual_exclusions
+        ):
+            return None
+        manual = self.data_interface.getManualDutExclusions(fids)
+        return manual or None
+
+    def _exportFilterExclusion(self, fids: list[int]) -> dict | None:
+        '''
+        Union of the issue #210 result-filter and manual exclusions — the
+        per-wafer report sheets' drop-set: unlike the supersede policy, the
+        filtered dies vanish from the (Merged) wafer sheets instead of
+        keeping an orange border.
+        '''
+        result = self._exportResultExclusion(fids)
+        manual = self._exportManualExclusions(fids)
+        if result is None and manual is None:
+            return None
+        merged: dict[int, set[int]] = {}
+        for source in (result, manual):
+            for fid, duts in (source or {}).items():
+                merged.setdefault(fid, set()).update(duts)
+        return merged
+
+    def _exportDutExclusion(self, fids: list[int]) -> dict | None:
+        '''
+        Combined Modern-export exclusion map: Latest Only supersede (issue
+        #208) ∪ result filter (issue #210) ∪ manual exclusions (issue #210).
+        None when none of them is active.
+        '''
+        latest = self._exportLatestExclusion(fids)
+        result = self._exportResultExclusion(fids)
+        manual = self._exportManualExclusions(fids)
+        if latest is None and result is None and manual is None:
+            return None
+        merged: dict[int, set[int]] = {}
+        for source in (latest, result, manual):
+            for fid, duts in (source or {}).items():
+                merged.setdefault(fid, set()).update(duts)
+        return merged
 
     def _exportKeepAll(self) -> bool:
         '''
@@ -1876,12 +1955,17 @@ class MyWindow(QtWidgets.QMainWindow):
         For report generator, File Info rows filtered by the given file ids.
         '''
         excl = self._exportDutExclusion(fids)
+        res_excl = self._exportResultExclusion(fids)
+        man_excl = self._exportManualExclusions(fids)
         keep_all = self._exportKeepAll()
         source_rows = (
             self.fileMetaData
             if excl is None and not keep_all
             else self.data_interface.getFileMetaData(
-                dut_exclusion=excl, include_superseded=keep_all
+                dut_exclusion=excl,
+                include_superseded=keep_all,
+                result_dropped=res_excl,
+                manual_dropped=man_excl,
             )
         )
         info = []
@@ -1924,6 +2008,13 @@ class MyWindow(QtWidgets.QMainWindow):
         return {fid: (*dates[fid], is_merged) for fid in fids if fid in dates}
 
 
+    def getManualExclusionsForReport(self, fids: list[int]) -> dict:
+        """fork(falbany): issue #210 — the live manually-excluded DUT set
+        restricted to the export selection, for the DUT-block prune."""
+        manual = self._exportManualExclusions(fids)
+        return manual or {}
+    
+    
     def getDatalogForReport(self, fids: list[int]):
         # this table uses sql query model
         model = self.tmodel_datalog
@@ -2003,11 +2094,13 @@ class MyWindow(QtWidgets.QMainWindow):
                 heads, sites, fids,
                 dut_exclusion=self._exportDutExclusion(fids),
                 include_superseded=keep_all,
+                result_dropped=self._exportResultExclusion(fids),
+                manual_dropped=self._exportManualExclusions(fids),
             )
             for vh, dataRow in zip(d["VHeader"], d["Rows"]):
                 if isHBIN == dataRow[0][-1]:
                     data.append([vh] + [ele[0] for ele in dataRow])
-        
+
         elif tabType == tab.Wafer:
             # fork(falbany): issue #2 cell-grid bin map — flagged fetch
             # returns the bundled payload (info rows + map data + palette)
@@ -2015,21 +2108,30 @@ class MyWindow(QtWidgets.QMainWindow):
             # for the legacy exporter and the stacked wafer
             if "waferMapData" in kargs:
                 wafer_tuple = kargs["waferMapData"]
-                # Stacked Wafer Heat Map (-1) honors Latest Only so retested/
-                # superseded dies are not double-counted; per-wafer sheets stay
-                # raw in Latest Only so merge_wafer_payloads keeps orange
-                # superseded-die highlights on the (Merged) sheet. Keep All
-                # (R&R) includes superseded dies everywhere.
-                excl = self._exportDutExclusion(fids) if wafer_tuple[0] == -1 else None
+                # Stacked Wafer Heat Map (-1) honors the full exclusion map
+                # (Latest Only + issue #210 filters) so retested/superseded
+                # and filtered dies are not double-counted; per-wafer sheets
+                # stay raw w.r.t. Latest Only so merge_wafer_payloads keeps
+                # orange superseded-die highlights on the (Merged) sheet, but
+                # the issue #210 result-filter/manual dies vanish there too.
+                # Keep All (R&R) includes superseded dies everywhere.
+                excl = (
+                    self._exportDutExclusion(fids) if wafer_tuple[0] == -1
+                    else self._exportFilterExclusion(fids)
+                )
                 return self.data_interface.getWaferReportPayload(
                     wafer_tuple, sites, fids,
                     dut_exclusion=excl, include_superseded=keep_all,
+                    result_dropped=self._exportResultExclusion(fids),
+                    manual_dropped=self._exportManualExclusions(fids),
                 )
             waferTuples = kargs["testTuples"]
             d = self.data_interface.getWaferStatistics(
                 waferTuples, sites,
                 dut_exclusion=self._exportDutExclusion(fids),
                 include_superseded=keep_all,
+                result_dropped=self._exportResultExclusion(fids),
+                manual_dropped=self._exportManualExclusions(fids),
             )
             for vh, dataRow in zip(d["VHeader"], d["Rows"]):
                 data.append([vh] + [ele[0] for ele in dataRow])

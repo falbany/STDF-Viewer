@@ -1377,12 +1377,16 @@ class DataInterface:
         selectFiles: list,
         dut_exclusion: dict | None = None,
         include_superseded: bool = False,
+        result_dropped: dict | None = None,
+        manual_dropped: dict | None = None,
     ) -> dict:
         '''
         Bundled per-wafer payload for the report exporter's cell-grid bin
         map (issue #2): the info rows (sbin cells dropped) + the
         getWaferMapData dict with the per-sbin palette hexes merged in —
         one round-trip per wafer instead of separate stats/map fetches.
+        `result_dropped` / `manual_dropped` (issue #210) keep the per-wafer
+        stat cards' "Excluded" bucket honest.
         '''
         if waferTuple[0] == -1:
             # issue #5 stacked wafer tuple: cross-wafer fail-count
@@ -1400,6 +1404,8 @@ class DataInterface:
             selectSites,
             dut_exclusion=dut_exclusion,
             include_superseded=include_superseded,
+            result_dropped=result_dropped,
+            manual_dropped=manual_dropped,
         )
         rows = wafer_payload_rows(stats)
         map_data = self.getWaferMapData(

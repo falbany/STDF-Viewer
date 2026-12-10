@@ -96,6 +96,9 @@ class ReportHost:  # pylint: disable=too-few-public-methods
     waitForTableData: Callable[..., Any]
     waitForDutSummary: Callable[..., Any]
     waitForDutInfo: Callable[..., Any]
+    # fork(falbany): issue #210 — the live manually-excluded DUT set
+    # (fid list -> {fid: {dutIndex}}) for the DUT-block prune
+    waitForManualExclusions: Callable[[list], dict]
     # supersede rank map, one waitForFileDates round-trip per export
     # (reportGenerator._fid_ranks, cached through _fid_ranks_cache)
     _fid_ranks: Callable[[], dict]

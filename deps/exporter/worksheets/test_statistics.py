@@ -41,7 +41,12 @@ import re
 import numpy as np
 
 from deps.exporter.contract import ReportHost
-from deps.exporter.dedup import compute_remeasure_stats, resolve_superseded_dut_info
+from deps.exporter.dedup import (
+    compute_remeasure_stats,
+    compute_result_drop_pairs,
+    pairs_from_map,
+    resolve_superseded_dut_info,
+)
 from deps.exporter.helpers import (
     DUT_CHUNK_CAP,
     cp_formula,
@@ -1226,6 +1231,29 @@ class TestStatisticsMixin(ReportHost):
                 summaryTable = dict(summaryTable)
                 summaryTable["dutInfo"] = resolve_superseded_dut_info(summaryTable["dutInfo"])
         self._remeasure_drops = drops
+        # fork(falbany): issue #210 — the result filter (Pass Only / Fail
+        # Only / Exclude Aborted) and the manual exclusions prune the DUT
+        # block too; kept OUT of `_remeasure_drops` so the overview's
+        # "superseded" fact stays honest (the count rides its own stash)
+        dut210_drops: set = set()
+        self._dut210_manual_count = 0
+        if gen_settings.modern_export:
+            keep_all = gen_settings.keep_all_runs and not gen_settings.hide_remeasured
+            dut210_drops |= compute_result_drop_pairs(
+                summaryTable["dutInfo"],
+                self.selectedFiles,
+                result_mode=gen_settings.result_filter,
+                exclude_aborted=gen_settings.exclude_aborted,
+                include_superseded=keep_all,
+            )
+            if gen_settings.export_manual_exclusions:
+                manual_drops = pairs_from_map(
+                    self.waitForManualExclusions(self.selectedFiles)
+                )
+                self._dut210_manual_count = len(manual_drops)
+                dut210_drops |= manual_drops
+        self._dut210_drop_count = len(dut210_drops)
+        drops = drops | dut210_drops
         # fork(falbany): the distinct re-measured part-IDs (Report Overview
         # DUTs fact, 2026-11-27) ride the same walk
         self._ov_facts["remeasured_groups"] = remeasured_groups
