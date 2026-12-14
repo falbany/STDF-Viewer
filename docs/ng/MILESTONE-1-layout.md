@@ -1,6 +1,22 @@
-# NG Milestone 1 — Layout & Ownership Split ("quarantine light")
+# NG Milestone 1 — Layout & Ownership Split ("quarantine light") + Dockable Workspace
 
 Status: PROPOSED · Target branch: `ng/milestone-1-layout` → NG `main` · Baseline: fork `dev` (9923a07, 1051 tests green)
+
+GitHub milestone: [Milestone 1 — NG foundation & layout](https://github.com/falbany/STDF-Viewer-NG/milestone/1)
+
+Tracked issues (scope added 2026-12-14, adapted from unanswered upstream proposals
+[noonchen#215](https://github.com/noonchen/STDF-Viewer/issues/215) /
+[noonchen#216](https://github.com/noonchen/STDF-Viewer/issues/216)):
+
+- [NG#1](https://github.com/falbany/STDF-Viewer-NG/issues/1) — Dockable workspace
+  phase 1: sidebar + Test Statistics as floating/dockable panels
+- [NG#2](https://github.com/falbany/STDF-Viewer-NG/issues/2) — Dockable workspace
+  phase 2: every data view a dockable panel, several visible at once
+
+Sequencing note: W1–W5 (layout split) land **first** — the dock refactor touches
+`deps/` GUI files (`STDF-Viewer.py`, `deps/uic_std*`), and doing it before the
+ownership freeze would muddy the W1 manifest and the upstream-sync baseline. NG#1
+then NG#2 follow on top of the frozen layout.
 
 ## Goal
 
