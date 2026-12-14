@@ -6,6 +6,8 @@ STDF Viewer is a free, fast and powerful GUI tool to visualize STDF (semiconduct
 
 Devloped by Noon Chen <chennoon233@foxmail.com>
 
+> **STDF-Viewer-NG** is an actively maintained continuation of [noonchen/STDF-Viewer](https://github.com/noonchen/STDF-Viewer), published as a GPLv3 fork with full credit to the original author. It adds, among other things, a greatly accelerated xlsxwriter-based Excel report exporter (Report Overview, Test Statistics matrix, wafer heat maps, stacked wafers, donut charts, DUT Summary), extended DUT Selection (Latest-Only, 3-way Keep-All-R&R supersede, wafer (X, Y) matching, Pass/Fail/Exclude-Aborted filters, manual DUT exclusion), Part-ID temperature tagging with per-temperature chart splits, and chart export fixes. Future work: native installers (Briefcase) and a web frontend.
+
 | [中文版](README_CN.md) |
 
 <img src="screenshots/mainUI.png">
