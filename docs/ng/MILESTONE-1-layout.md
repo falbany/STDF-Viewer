@@ -12,6 +12,8 @@ Tracked issues (scope added 2026-12-14, adapted from unanswered upstream proposa
   phase 1: sidebar + Test Statistics as floating/dockable panels
 - [NG#2](https://github.com/falbany/STDF-Viewer-NG/issues/2) — Dockable workspace
   phase 2: every data view a dockable panel, several visible at once
+- [NG#3](https://github.com/falbany/STDF-Viewer-NG/issues/3) — CI/CD workflows:
+  tests + lint gates on PRs, release automation (expands W4)
 
 Sequencing note: W1–W5 (layout split) land **first** — the dock refactor touches
 `deps/` GUI files (`STDF-Viewer.py`, `deps/uic_std*`), and doing it before the
@@ -135,6 +137,7 @@ Import/contact points to update (all verified to exist at baseline):
 | CI packaging job breaks | `STDF-Viewer.py` and `deps/` entry paths untouched; matrix runs unchanged |
 
 ## Out of scope (later milestones)
-- M2: Briefcase packaging + release builds (depends on this layout: packages at top level).
+- M2: Briefcase packaging ([NG#4](https://github.com/falbany/STDF-Viewer-NG/issues/4),
+  milestone "Milestone 2") — depends on this layout: packages at top level.
 - M3: FastAPI export service (`web/`).
 - PySide6 migration: parked brainstorm; layout change is neutral to it.
