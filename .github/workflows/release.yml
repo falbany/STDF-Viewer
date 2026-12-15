@@ -36,6 +36,8 @@ jobs:
   build:
     needs: [guard, quality]
     uses: ./.github/workflows/build.yml
+    with:
+      release-name: ${{ github.ref_name }}
 
   release:
     name: Draft release
@@ -50,7 +52,7 @@ jobs:
       - name: Check the four installers and write checksums.txt
         run: |
           cd dist
-          for suffix in macos-arm64.dmg macos-intel.dmg ubuntu.deb win10.zip; do
+          for suffix in macOS-arm64.dmg macOS-intel.dmg ubuntu.deb win10.zip; do
             ls STDF-Viewer-*-64bit-"$suffix" >/dev/null 2>&1 || { echo "::error::no installer for $suffix"; exit 1; }
           done
           ls -la
