@@ -3,12 +3,22 @@ name: build
 on:
   push:
     branches: [ main ]
-  pull_request:
-    branches: [ main ]
     paths-ignore:
      - '**.md'
-     - '**.png'
-     - 'deps/cystdf/**.*'
+     - 'docs/**'
+     - 'screenshots/**'
+     - 'LICENSE'
+  # NG#3: on pull requests only the Linux leg runs (see the job's matrix), and only
+  # when the change can affect an installer. Never a required check.
+  pull_request:
+    paths:
+     - 'pyproject.toml'
+     - 'uv.lock'
+     - 'STDF-Viewer.py'
+     - 'deps/**'
+     - 'build_tools/**'
+     - 'scripts/**'
+     - '.github/workflows/build.yml'
   schedule:
     # 0 → minute 00
     # 3 → hour 03
@@ -19,17 +29,30 @@ on:
 
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
+  # NG#3: release.yml calls this workflow instead of copying it
+  workflow_call:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build-STDF-Viewer:
     runs-on: ${{ matrix.os }}
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
-        os: [windows-2022, ubuntu-22.04, macos-15, macos-15-intel]
+        # NG#3: a pull request only needs to prove that an installer can still be
+        # built, so it gets the Linux leg alone. The legs are chosen here because
+        # the `if` of a job cannot see the matrix.
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-22.04"]') || fromJSON('["windows-2022", "ubuntu-22.04", "macos-15", "macos-15-intel"]') }}
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Full history: the version is derived from the tag — a shallow checkout
+          # would silently build a fallback version.
+          fetch-depth: 0
 
       - name: Detect Runner Image
         id: osinfo
@@ -88,18 +111,39 @@ jobs:
           uv remove numpy --no-sync --verbose
           uv add "numpy @ file://$local_numpy" --no-sync --verbose
 
+          # NG#3: the two lines above edit tracked files, and the version is derived from
+          # the git tag: with a modified file a tag "v0.0.1" builds as "0.0.2.dev0".
+          # Git is told to ignore the edit, so that the build still reads the tag.
+          git update-index --skip-worktree pyproject.toml uv.lock
+
       - name: Install dependencies
         run: |
-          uv lock --refresh
           uv sync --dev --verbose
           uv run python -c "import numpy as np; print('NumPy version:', np.__version__); np.__config__.show()"
-                    
+
+      - name: Read the application version
+        id: version
+        shell: bash
+        run: |
+          app_version="$(uv run python -c 'import deps._version; print(deps._version.__version__)')"
+          echo "app_version=$app_version" >> "$GITHUB_OUTPUT"
+          echo "application version: $app_version"
+          release_version="${GITHUB_REF_NAME#v}"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$app_version" != "$release_version" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME says $release_version but the build derived $app_version (is the history complete, or did a step edit a tracked file before this one?)"
+            exit 1
+          fi
+
       - name: Freeze macOS app
         if: runner.os == 'macOS'
         working-directory: .
         run: |
           npm install -g appdmg
           uv run pyinstaller build_tools/macos.spec
+
+      - name: Start the macOS app once
+        if: runner.os == 'macOS'
+        run: uv run python scripts/frozen_check.py start "dist/STDF Viewer.app/Contents/MacOS/STDF-Viewer" --seconds 15
 
       - name: Freeze Linux app
         if: runner.os == 'Linux'
@@ -121,11 +165,24 @@ jobs:
           
           xvfb-run uv run pyinstaller build_tools/linux.spec
 
+      - name: NG's modules are inside the frozen app
+        if: runner.os == 'Linux'
+        run: uv run python scripts/frozen_check.py modules dist/STDF-Viewer/STDF-Viewer
+
+      - name: Start the Linux app once
+        if: runner.os == 'Linux'
+        run: uv run python scripts/frozen_check.py start dist/STDF-Viewer/STDF-Viewer --seconds 15
+
       - name: Freeze Windows app
         if: runner.os == 'Windows'
         working-directory: .
         run: |
           uv run pyinstaller build_tools\\windows.spec
+
+      - name: Start the Windows app once
+        if: runner.os == 'Windows'
+        shell: bash
+        run: uv run python scripts/frozen_check.py start dist/STDF-Viewer/STDF-Viewer.exe --seconds 15
 
       # - name: Clean dist folder
       #   run: |
@@ -145,29 +202,18 @@ jobs:
 
           appdmg build_tools/STDF-Viewer-emptyDMG/dmg.json build_tools/STDF-Viewer-macos.dmg
 
-      - uses: actions/upload-artifact@v7
-        name: Upload macOS app
-        if: runner.os == 'macOS'
-        with:
-          name: STDF_Viewer_${{ matrix.os }}
-          path: build_tools/STDF-Viewer-macos.dmg
-
       # Linux
       - name: Build Linux deb
         if: runner.os == 'Linux'
+        env:
+          APP_VERSION: ${{ steps.version.outputs.app_version }}
         run: |
+          sed -i "s/^Version: .*/Version: ${APP_VERSION}/" build_tools/STDF-Viewer-emptyDEB/DEBIAN/control
           rm build_tools/STDF-Viewer-emptyDEB/usr/local/bin/placeholder
           cp -avr dist/STDF-Viewer build_tools/STDF-Viewer-emptyDEB/usr/local/bin
           ls -lahR build_tools/STDF-Viewer-emptyDEB
           
           dpkg-deb -vD --build build_tools/STDF-Viewer-emptyDEB
-      
-      - uses: actions/upload-artifact@v7
-        name: Upload Linux app
-        if: runner.os == 'Linux'
-        with:
-          name: STDF_Viewer_${{ matrix.os }}
-          path: build_tools/STDF-Viewer-emptyDEB.deb
 
       # Windows
       - name: Pack Windows app
@@ -176,9 +222,25 @@ jobs:
           ls -R dist
           7z a -tzip STDF_Viewer_win.zip dist/
 
-      - uses: actions/upload-artifact@v7
-        name: Upload Windows app
-        if: runner.os == 'Windows'
+      - name: Name the installer
+        shell: bash
+        env:
+          APP_VERSION: ${{ steps.version.outputs.app_version }}
+        run: |
+          mkdir -p upload
+          arch=intel
+          [ "$(uname -m)" = "arm64" ] && arch=arm64
+          case "$RUNNER_OS" in
+            macOS)   mv "build_tools/STDF-Viewer-macos.dmg" "upload/STDF-Viewer-${APP_VERSION}-64bit-macOS-${arch}.dmg" ;;
+            Linux)   mv "build_tools/STDF-Viewer-emptyDEB.deb" "upload/STDF-Viewer-${APP_VERSION}-64bit-ubuntu.deb" ;;
+            Windows) mv "STDF_Viewer_win.zip" "upload/STDF-Viewer-${APP_VERSION}-64bit-win10.zip" ;;
+          esac
+          ls -la upload
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v7
         with:
           name: STDF_Viewer_${{ matrix.os }}
-          path: STDF_Viewer_win.zip
+          path: upload/
+          if-no-files-found: error
+          retention-days: 7
