@@ -11,7 +11,8 @@ repository carries a version number to bump.
 4. **Watch.** `gh run list --repo falbany/STDF-Viewer-NG --workflow release.yml --limit 1`,
    then `gh run watch <id>`. If the `macos-15` leg ends "cancelled" after about a quarter
    of an hour, GitHub had no free Mac arm machine: re-run the failed jobs
-   (`gh run rerun <id> --failed`), at most three times in one sitting, and repeat later if
+   (`gh run rerun <id> --failed`; if that does not pick up the cancelled leg, re-run all
+   jobs with `gh run rerun <id>`), at most three times in one sitting, and repeat later if
    it still gets none. The release is prepared only once all four installers are in.
 5. **Look, then publish.** The run leaves a **draft** release at
    https://github.com/falbany/STDF-Viewer-NG/releases with four installers and

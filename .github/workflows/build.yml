@@ -31,6 +31,11 @@ on:
   workflow_dispatch:
   # NG#3: release.yml calls this workflow instead of copying it
   workflow_call:
+    inputs:
+      # NG#3: the tag the installers are named after; empty for a build that is not a release
+      release-name:
+        type: string
+        default: ""
 
 concurrency:
   group: build-${{ github.ref }}
@@ -124,13 +129,15 @@ jobs:
       - name: Read the application version
         id: version
         shell: bash
+        env:
+          RELEASE_NAME: ${{ inputs.release-name }}
         run: |
           app_version="$(uv run python -c 'import deps._version; print(deps._version.__version__)')"
           echo "app_version=$app_version" >> "$GITHUB_OUTPUT"
           echo "application version: $app_version"
-          release_version="${GITHUB_REF_NAME#v}"
-          if [[ "$GITHUB_REF" == refs/tags/* && "$app_version" != "$release_version" ]]; then
-            echo "::error::tag $GITHUB_REF_NAME says $release_version but the build derived $app_version (is the history complete, or did a step edit a tracked file before this one?)"
+          release_version="${RELEASE_NAME#v}"
+          if [[ -n "$RELEASE_NAME" && "$app_version" != "$release_version" ]]; then
+            echo "::error::tag $RELEASE_NAME says $release_version but the build derived $app_version (is the history complete, or did a step edit a tracked file before this one?)"
             exit 1
           fi
 
@@ -226,14 +233,18 @@ jobs:
         shell: bash
         env:
           APP_VERSION: ${{ steps.version.outputs.app_version }}
+          RELEASE_NAME: ${{ inputs.release-name }}
         run: |
           mkdir -p upload
+          # NG#3: a release is named after its tag (C12), any other build after the derived version
+          name="$APP_VERSION"
+          [ -n "$RELEASE_NAME" ] && name="$RELEASE_NAME"
           arch=intel
           [ "$(uname -m)" = "arm64" ] && arch=arm64
           case "$RUNNER_OS" in
-            macOS)   mv "build_tools/STDF-Viewer-macos.dmg" "upload/STDF-Viewer-${APP_VERSION}-64bit-macOS-${arch}.dmg" ;;
-            Linux)   mv "build_tools/STDF-Viewer-emptyDEB.deb" "upload/STDF-Viewer-${APP_VERSION}-64bit-ubuntu.deb" ;;
-            Windows) mv "STDF_Viewer_win.zip" "upload/STDF-Viewer-${APP_VERSION}-64bit-win10.zip" ;;
+            macOS)   mv "build_tools/STDF-Viewer-macos.dmg" "upload/STDF-Viewer-${name}-64bit-macOS-${arch}.dmg" ;;
+            Linux)   mv "build_tools/STDF-Viewer-emptyDEB.deb" "upload/STDF-Viewer-${name}-64bit-ubuntu.deb" ;;
+            Windows) mv "STDF_Viewer_win.zip" "upload/STDF-Viewer-${name}-64bit-win10.zip" ;;
           esac
           ls -la upload
 
