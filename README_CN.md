@@ -1,6 +1,6 @@
 # STDF Viewer <img src="screenshots/stdfViewer.png" height=50>
 
-[![build](https://github.com/noonchen/STDF-Viewer/actions/workflows/build.yml/badge.svg)](https://github.com/noonchen/STDF-Viewer/actions/workflows/build.yml)  [![Codacy Badge](https://api.codacy.com/project/badge/Grade/d773b27672d34686bee9631f393d2ea6)](https://app.codacy.com/gh/noonchen/STDF-Viewer?utm_source=github.com&utm_medium=referral&utm_content=noonchen/STDF-Viewer&utm_campaign=Badge_Grade_Settings)  [![version](https://img.shields.io/github/v/release/noonchen/STDF-Viewer?include_prereleases)](https://github.com/noonchen/STDF-Viewer/releases/latest)  [![downloads](https://img.shields.io/github/downloads/noonchen/STDF-Viewer/total?label=total%20downloads)](https://github.com/noonchen/STDF-Viewer/releases)  [![license](https://img.shields.io/github/license/noonchen/STDF-Viewer)](https://github.com/noonchen/STDF-Viewer/blob/main/LICENSE)
+[![CI](https://github.com/falbany/STDF-Viewer-NG/actions/workflows/ci.yml/badge.svg)](https://github.com/falbany/STDF-Viewer-NG/actions/workflows/ci.yml)  [![build](https://github.com/falbany/STDF-Viewer-NG/actions/workflows/build.yml/badge.svg)](https://github.com/falbany/STDF-Viewer-NG/actions/workflows/build.yml)  [![license](https://img.shields.io/github/license/falbany/STDF-Viewer-NG)](https://github.com/falbany/STDF-Viewer-NG/blob/main/LICENSE)
 
 STDF Viewer是一款用于分析半导体测试STDF报告的免费、高效的图形化界面程序。
 
@@ -57,7 +57,7 @@ uv venv
 3. 安装以及自动编译。
 
 ```shell
-uv sync
+uv sync --locked
 ```
 
 ### 手动
