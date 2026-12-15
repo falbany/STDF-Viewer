@@ -480,6 +480,9 @@ test.py
 
 # single app instance lock
 STDF-Viewer.lock
+
+# version derived from the git tag by hatch-vcs, written when uv builds the project
+deps/_version.py
 .zcode/
 
 # superpowers brainstorm scratch (visual companion)

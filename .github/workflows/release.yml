@@ -1,0 +1,64 @@
+name: Release installers
+
+# NG#3: a tag that is `v` and three numbers builds the four installers and prepares
+# a DRAFT release. Publishing is always a human click.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    name: Guard (tag)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Full history: the version is derived from the tag — a shallow checkout
+          # would silently build a fallback version.
+          fetch-depth: 0
+      - name: Verify the tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          at_head="$(git describe --tags --exact-match HEAD 2>/dev/null || true)"
+          python3 scripts/release_guard.py "$TAG" "$at_head"
+
+  quality:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: [guard, quality]
+    uses: ./.github/workflows/build.yml
+
+  release:
+    name: Draft release
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: STDF_Viewer_*
+          path: dist
+          merge-multiple: true
+      - name: Check the four installers and write checksums.txt
+        run: |
+          cd dist
+          for suffix in macos-arm64.dmg macos-intel.dmg ubuntu.deb win10.zip; do
+            ls STDF-Viewer-*-64bit-"$suffix" >/dev/null 2>&1 || { echo "::error::no installer for $suffix"; exit 1; }
+          done
+          ls -la
+          sha256sum STDF-Viewer-* > checksums.txt
+          cat checksums.txt
+      - uses: softprops/action-gh-release@v3
+        with:
+          draft: true
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: dist/*

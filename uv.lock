@@ -751,8 +751,7 @@ wheels = [
 
 [[package]]
 name = "stdf-viewer"
-version = "4.1.0"
-source = { virtual = "." }
+source = { editable = "." }
 dependencies = [
     { name = "numpy" },
     { name = "pillow" },

@@ -822,19 +822,6 @@ class TestSettingsDialogRegexRow:
         dlg.deleteLater()
 
 
-@pytest.fixture(scope="module")
-def main_window_module():
-    """Import the dashed-name STDF-Viewer.py via importlib (main-guarded,
-    offscreen-safe) to exercise the real MyWindow methods."""
-    import importlib.util
-
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    spec = importlib.util.spec_from_file_location("stdf_viewer_main_mod", os.path.join(root, "STDF-Viewer.py"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 class TestSplitChartRendering:
     """Offscreen rendering of (fid, temp) tuple-keyed data through the REAL
     TrendChart/HistoChart setData/draw paths (issue #30)."""

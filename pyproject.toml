@@ -1,6 +1,6 @@
 [project]
 name = "STDF-Viewer"
-version = "4.1.0"
+dynamic = ["version"]
 description = "STDF Viewer is a free, fast and powerful GUI tool to visualize STDF files"
 authors = [
     { name = "Noon Chen", email = "chennoon233@foxmail.com" },
@@ -103,3 +103,22 @@ pythonVersion = "3.13"
 typeCheckingMode = "basic"
 venvPath = "."
 venv = ".venv"
+
+# ============================================
+# Version — derived from the git tag by hatch-vcs, as in ProFiles (NG#3)
+# ============================================
+[build-system]
+requires = ["hatchling", "hatch-vcs"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+source = "vcs"
+fallback-version = "0.0.0-dev"
+
+[tool.hatch.build.hooks.vcs]
+version-file = "deps/_version.py"
+
+# The project is never published: it is built only so that the hook above
+# writes deps/_version.py.
+[tool.hatch.build.targets.wheel]
+only-include = ["deps/_version.py"]
