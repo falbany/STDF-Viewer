@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  # No path filter on pull_request: a required check that reports nothing
+  # blocks the merge forever.
+  pull_request:
+  workflow_call:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  quality:
+    name: Quality gates
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Qt runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxcb-xinerama0 \
+            libxcb-image0 \
+            libxcb-icccm4 \
+            libxcb-keysyms1 \
+            libxcb-render-util0 \
+            libxkbcommon-x11-0 \
+            libxcb1 \
+            libxcb-randr0 \
+            libxcb-shape0
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v8.2.0
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked --dev
+
+      - name: Tests with coverage (>= 95%)
+        run: uv run pytest --cov=deps/exporter --cov-report=term --cov-fail-under=95
+
+      - name: Ruff lint check
+        run: uv run ruff check deps/exporter
+
+      - name: Pylint (score >= 10.0)
+        run: uv run pylint deps/exporter --fail-under=10.0
+
+      - name: Pyright (type check)
+        run: uv run pyright
