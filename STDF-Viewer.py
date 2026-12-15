@@ -39,6 +39,7 @@ from deps.temperature import (  # fork(falbany): issue #30 — shared grammar
     resolve_dut_temperature,
     temperature_sort_key,
 )
+from deps.app_version import currentVersion  # fork(falbany): NG#3 — the git tag is the version's only source
 from deps.customizedQtClass import *
 from deps.ChartWidgets import *
 from deps.StdLoader import StdfLoader
@@ -77,7 +78,7 @@ QApplication.setHighDpiScaleFactorRoundingPolicy(QtCore.Qt.HighDpiScaleFactorRou
 # `StandardLocation.AppDataLocation`
 QtCore.QCoreApplication.setApplicationName("STDF-Viewer")
 
-Version = "V4.1.0"
+Version = f"V{currentVersion()}"
 
 if getattr(sys, "frozen", False):
     resourceFolder = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(sys.executable)))
