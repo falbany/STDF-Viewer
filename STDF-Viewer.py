@@ -39,7 +39,7 @@ from deps.temperature import (  # fork(falbany): issue #30 — shared grammar
     resolve_dut_temperature,
     temperature_sort_key,
 )
-from deps.app_version import currentVersion  # fork(falbany): NG#3 — the git tag is the version's only source
+from deps.app_version import currentVersion, isNewer, latestRelease  # fork(falbany): NG#3 — the git tag is the version's only source
 from deps.customizedQtClass import *
 from deps.ChartWidgets import *
 from deps.StdLoader import StdfLoader
@@ -346,35 +346,27 @@ class MyWindow(QtWidgets.QMainWindow):
         
     def checkNewVersion(self):
         try:
-            res = rq.urlopen("https://api.github.com/repos/noonchen/STDF-Viewer/releases/latest")
-            resDict = json.loads(res.read())
-            latestTag = resDict["tag_name"]
-            changeList = resDict["body"]
-            releaseLink = resDict["html_url"]
-            
-            latestVer = tuple(int(x) for x in latestTag.lstrip("vV").split("."))
-            currentVer = tuple(int(x) for x in Version.lstrip("vV").split("."))
-
-            if latestVer > currentVer:
-                # show dialog for updating
-                msgBox = QMessageBox(self)
-                msgBox.setWindowFlag(Qt.WindowType.FramelessWindowHint)
-                msgBox.setTextFormat(Qt.TextFormat.RichText)
-                msgBox.setText("<span style='font-size:15px'>{0}&nbsp;&nbsp;\
-                                <a href='{2}'>{1}</a></span>".format(
-                                    self.tr("{0} is available!").format(latestTag),
-                                    self.tr("→Go to download page←"),
-                                    releaseLink))
-                
-                msgBox.setInformativeText(self.tr("Change List:") + "\n\n" + changeList)
-                msgBox.addButton(self.tr("Maybe later"), QMessageBox.ButtonRole.NoRole)
-                msgBox.exec_()
-            else:
+            # fork(falbany): NG#3 — asks NG; None while no release is published
+            latest = latestRelease()
+            if latest is None or not isNewer(latest.tag, Version):
                 msgBox = QMessageBox(self)
                 msgBox.setWindowFlag(Qt.WindowType.FramelessWindowHint)
                 msgBox.setTextFormat(Qt.TextFormat.RichText)
                 msgBox.setText(self.tr("You're using the latest version."))
                 msgBox.exec_()
+                return
+            # show dialog for updating
+            msgBox = QMessageBox(self)
+            msgBox.setWindowFlag(Qt.WindowType.FramelessWindowHint)
+            msgBox.setTextFormat(Qt.TextFormat.RichText)
+            msgBox.setText("<span style='font-size:15px'>{0}&nbsp;&nbsp;\
+                            <a href='{2}'>{1}</a></span>".format(
+                                self.tr("{0} is available!").format(latest.tag),
+                                self.tr("→Go to download page←"),
+                                latest.url))
+            msgBox.setInformativeText(self.tr("Change List:") + "\n\n" + latest.notes)
+            msgBox.addButton(self.tr("Maybe later"), QMessageBox.ButtonRole.NoRole)
+            msgBox.exec_()
             
         except Exception as e:
             # tell user cannot connect to the internet
